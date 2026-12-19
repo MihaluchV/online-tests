@@ -189,15 +189,27 @@ async function editorView(tid) {
   if (!D) { mainEl.append(el('div', { class: 'panel empty' }, 'Тест не знайдено. ', el('a', { href: '#tests' }, 'До списку'))); return }
   D.qs = D.qs || {}; D.order = (D.order || []).filter(id => D.qs[id]); D.set = Object.assign({}, DEF_SET, D.set || {});
   let sel = D.order[0] || null, timers = {};
-  const status = el('span', { class: 'mu small', 'aria-live': 'polite' }, '');
-  const saveMeta = (k, v) => { D[k] = v; clearTimeout(timers['m' + k]); status.textContent = 'Зберігаю…'; timers['m' + k] = setTimeout(() => ref.update({ [k]: v, upd: SV() }).then(() => status.textContent = '✓ Збережено', e => status.textContent = '⚠ ' + AE(e)), 500) };
+  /* стан збереження: «Зберігаю…» → «✓ Усі зміни збережено о 20:31»; помилка — червоним із кнопкою повтору */
+  const status = el('span', { class: 'savechip', role: 'status', 'aria-live': 'polite' }, '✓ Усі зміни збережено');
+  let inFlight = 0, lastErr = null;
+  const busy = () => inFlight > 0 || Object.keys(timers).some(k => timers[k]);
+  const paint = () => {
+    if (lastErr) { status.className = 'savechip err'; status.textContent = '⚠ Не збережено: ' + AE(lastErr) + ' '; status.append(el('button', { onclick: () => { lastErr = null; flush() } }, 'Повторити')); return }
+    if (busy()) { status.className = 'savechip wait'; status.textContent = 'Зберігаю…'; return }
+    status.className = 'savechip'; status.textContent = '✓ Усі зміни збережено о ' + fmtHM(Date.now());
+    void status.offsetWidth; status.classList.add('flash');
+  };
+  const write = upd => { inFlight++; paint(); return ref.update(Object.assign(upd, { upd: SV() })).then(() => { inFlight--; lastErr = null; paint() }, e => { inFlight--; lastErr = e; paint() }) };
+  const saveMeta = (k, v) => { D[k] = v; clearTimeout(timers['m' + k]); timers['m' + k] = setTimeout(() => { timers['m' + k] = null; write({ [k]: v }) }, 500); paint() };
   const saveQ = (q, now) => {
-    D.qs[q.id] = q; clearTimeout(timers[q.id]); status.textContent = 'Зберігаю…';
-    const go = () => ref.update({ ['qs/' + q.id]: q, upd: SV() }).then(() => status.textContent = '✓ Збережено', e => status.textContent = '⚠ ' + AE(e));
-    if (now) go(); else timers[q.id] = setTimeout(go, 600);
+    D.qs[q.id] = q; clearTimeout(timers[q.id]);
+    const go = () => { timers[q.id] = null; write({ ['qs/' + q.id]: q }) };
+    if (now) go(); else { timers[q.id] = setTimeout(go, 600); paint() }
     drawList();
   };
-  const saveOrder = () => { ref.update({ order: D.order, upd: SV() }).then(() => status.textContent = '✓ Збережено'); drawList() };
+  const saveOrder = () => { write({ order: D.order }); drawList() };
+  const onLeave = e => { if (busy() || lastErr) { e.preventDefault(); e.returnValue = '' } };
+  addEventListener('beforeunload', onLeave); TA.cleanup.push(() => removeEventListener('beforeunload', onLeave));
   TA.cleanup.push(() => { for (const k in timers) clearTimeout(timers[k]) });
   /* шапка */
   const title = el('input', { value: D.title || '', 'aria-label': 'Назва тесту', style: { fontSize: '20px', fontWeight: '700' }, oninput: () => saveMeta('title', title.value) });
@@ -205,12 +217,12 @@ async function editorView(tid) {
   const folder = el('input', { value: D.folder || '', placeholder: 'Папка, напр. «9 клас · Python»', oninput: () => saveMeta('folder', folder.value), list: 'folders' });
   const sum = el('span', { class: 'mu small' });
   mainEl.append(
-    el('div', { class: 'thead' }, el('button', { class: 'g small', onclick: () => location.hash = '#tests' }, '← Тести'), el('div', { class: 'grow' }), status,
+    el('div', { class: 'thead edbar' }, el('button', { class: 'g small', onclick: () => location.hash = '#tests' }, '← Тести'), el('div', { class: 'grow' }), status,
       el('button', { class: 'g', onclick: () => settingsModal(D, s => saveMeta('set', s)) }, '⚙ Налаштування'),
       el('button', { class: 'g', onclick: () => previewModal(D) }, '👁 Пройти як учень'),
-      el('button', { onclick: () => { flush(); launchDialog(tid) } }, '▶ Запустити')),
+      el('button', { onclick: async () => { await flush(); launchDialog(tid) } }, '▶ Запустити')),
     el('div', { class: 'panel' }, title, el('div', { class: 'grid2' }, el('label', {}, 'Тема', topic), el('label', {}, 'Папка', folder)), sum));
-  const flush = () => { for (const k in timers) { clearTimeout(timers[k]) } ref.update({ title: D.title, topic: D.topic || '', folder: D.folder || '', set: D.set, qs: D.qs, order: D.order, upd: SV() }) };
+  const flush = () => { for (const k in timers) { clearTimeout(timers[k]); timers[k] = null } return write({ title: D.title, topic: D.topic || '', folder: D.folder || '', set: D.set, qs: D.qs, order: D.order }) };
   /* дві колонки */
   const qlist = el('div', { class: 'panel qlist' }), form = el('div', { class: 'panel' });
   mainEl.append(el('div', { class: 'ed' }, qlist, form));
@@ -271,7 +283,7 @@ async function editorView(tid) {
         class: 'ib', title: 'Видалити', onclick: async () => {
           const bak = JSON.parse(JSON.stringify(q)), at = i;
           D.order.splice(i, 1); delete D.qs[q.id]; sel = D.order[Math.min(at, D.order.length - 1)] || null;
-          ref.update({ ['qs/' + bak.id]: null, order: D.order, upd: SV() }); drawList(); drawForm();
+          write({ ['qs/' + bak.id]: null, order: D.order }); drawList(); drawForm();
           const t = toast(el('span', {}, 'Питання видалено. ', el('button', { class: 'g small', style: { color: '#fff', borderColor: '#fff' }, onclick: () => { D.qs[bak.id] = bak; D.order.splice(at, 0, bak.id); sel = bak.id; saveQ(bak, true); saveOrder(); drawForm(); t.remove() } }, 'Скасувати')), '', 7000);
         }
       }, '🗑')));

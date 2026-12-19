@@ -315,7 +315,7 @@
           ord.forEach((id, i) => {
             const q = S.qs[id]; if (!q) return;
             const stt = (f.q || {})[id] || 'none';
-            const card = el('div', { class: 'rq st-' + stt }, el('div', { class: 'qtop' }, el('span', { class: 'qno' }, 'Питання ' + (i + 1)), el('span', { class: 'chip st-' + stt }, ST_SYM[stt] + ' ' + ST_LBL[stt])),
+            const card = el('div', { class: 'rq st-' + stt }, el('div', { class: 'qtop' }, el('span', { class: 'qno' }, 'Питання ', el('b', {}, String(i + 1))), el('span', { class: 'chip st-' + stt }, ST_SYM[stt] + ' ' + ST_LBL[stt])),
               mdEl(q.text, 'qtext'), q.img ? el('img', { src: q.img, class: 'qimg', alt: '' }) : '');
             if (f.lvl === 'keys') card.append(QV.render(q, { value: ans[id] && ans[id].v, ro: true, seed: 'r', shuffle: false, key: (f.k || {})[id] }).el);
             else card.append(el('div', { class: 'mu' }, 'Ваша відповідь: ', el('b', {}, QV.ansText(q, ans[id] && ans[id].v))));

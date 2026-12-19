@@ -60,7 +60,7 @@ function Player(root, o) {
     const flagB = el('button', { type: 'button', class: 'flag' + (st.flags.has(id) ? ' on' : ''), 'aria-pressed': st.flags.has(id), onclick: () => { st.flags.has(id) ? st.flags.delete(id) : st.flags.add(id); o.onFlag && o.onFlag([...st.flags]); drawQ(); drawGrid() } }, '⚑ ', st.flags.has(id) ? 'Позначено' : 'Повернутися пізніше');
     const pts = q.pts == null ? 1 : q.pts;
     qbox.append(el('div', { class: 'qtop' },
-      el('span', { class: 'qno' }, 'Питання ' + (st.i + 1) + ' з ' + N),
+      el('span', { class: 'qno', 'aria-label': 'Питання ' + (st.i + 1) + ' з ' + N }, 'Питання ', el('b', {}, String(st.i + 1)), ' з ', el('b', {}, String(N))),
       el('span', { class: 'pts mono' }, fmtNum(pts) + ' ' + (pts === 1 ? 'бал' : pts > 1 && pts < 5 && pts % 1 === 0 ? 'бали' : 'балів')),
       teacherPace ? '' : flagB));
     qbox.append(mdEl(q.text, 'qtext'));
