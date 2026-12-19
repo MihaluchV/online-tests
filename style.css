@@ -299,3 +299,4 @@ table.mt { border-collapse: separate; border-spacing: 0; width: 100%; font-size:
 @keyframes spin { to { transform: rotate(360deg) } }
 .savechip.flash { animation: flashok .6s ease-out }
 @keyframes flashok { 0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, .5) } 100% { box-shadow: 0 0 0 10px rgba(16, 185, 129, 0) } }
+.lgi { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap }

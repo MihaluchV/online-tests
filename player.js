@@ -26,7 +26,7 @@ function Player(root, o) {
   const subB = el('button', { type: 'button', class: 'subb', onclick: () => askSubmit() }, 'Здати тест');
   const grid = el('nav', { class: 'qgrid', 'aria-label': 'Питання тесту' });
   const gridWrap = el('div', { class: 'qgridw' }, el('div', { class: 'qgh' }, el('b', {}, 'Питання'), el('span', { class: 'legend' },
-    el('i', { class: 'lg a' }), 'є відповідь', el('i', { class: 'lg n' }), 'немає', el('i', { class: 'lg f' }), 'повернутися')), grid,
+    el('span', { class: 'lgi' }, el('i', { class: 'lg a' }), 'є відповідь'), el('span', { class: 'lgi' }, el('i', { class: 'lg n' }), 'немає'), el('span', { class: 'lgi' }, el('i', { class: 'lg f' }), 'повернутися'))), grid,
     el('button', { type: 'button', class: 'subb wide', onclick: () => askSubmit() }, 'Здати тест'));
   const foot = el('footer', { class: 'pfoot' }, prevB, gridB, nextB);
   const main = el('div', { class: 'pmain' }, lockBox, qbox);
