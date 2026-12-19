@@ -1,0 +1,335 @@
+/* Онлайн-тести · сторінка учня: код → вибір себе → лобі → тест → підсумок */
+(() => {
+  if (window.__OLD) return;
+  const qs = new URLSearchParams(location.search);
+  let UID = null, SID = null, S = null, SK = null, ME = null, N = null, A = null, CTL = {}, FB = null, player = null, fw = null;
+  const subs = [];                                   // активні підписки Firebase, щоб зняти при виході
+  const on = (ref, ev, fn) => { ref.on(ev, fn, e => console.warn(e)); subs.push(() => ref.off(ev, fn)) };
+  const offAll = () => { subs.splice(0).forEach(f => f()) };
+  const lsGet = k => { try { return JSON.parse(localStorage.getItem(k)) } catch (e) { return null } };
+  const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)) } catch (e) { } };
+
+  function shell(...kids) {
+    clear();
+    $app.append(el('div', { class: 'spage' }, el('div', { class: 'brand' }, el('span', { class: 'logo' }, '✓'), el('b', {}, 'Онлайн-тести')), ...kids));
+  }
+  function iabBanner() {
+    if (!DEV.iab) return '';
+    const b = el('button', { class: 'g small', onclick: () => copyText(location.href, b) }, '📋 Скопіювати посилання');
+    return el('div', { class: 'banner warn' }, el('b', {}, 'Сторінку відкрито у вбудованому браузері ' + DEV.iab + '. '),
+      'Тест тут може перериватися. Відкрийте посилання в Safari або Chrome: меню «⋯» або «⋮» → «Відкрити в браузері». ', b);
+  }
+  function fail(msg, retry) {
+    shell(el('div', { class: 'card center' }, el('div', { class: 'big' }, '⚠'), el('p', {}, msg),
+      retry ? el('button', { onclick: retry }, 'Спробувати ще раз') : el('button', { onclick: () => { location.href = location.pathname } }, 'Ввести інший код')));
+  }
+
+  /* ---------- 1. код ---------- */
+  function codeScreen(prefill, err) {
+    const inp = el('input', { class: 'codein', value: prefill || '', maxlength: 6, autocomplete: 'off', autocapitalize: 'characters', autocorrect: 'off', spellcheck: 'false', inputmode: 'text', 'aria-label': 'Код тесту', placeholder: 'ABC234' });
+    const e = el('div', { class: 'err', role: 'alert' }, err || '');
+    const go = () => { const c = cleanCode(inp.value); if (c.length !== 6) { e.textContent = 'Код має 6 символів'; return } history.replaceState(null, '', '?t=' + c); join(c) };
+    inp.oninput = () => { const p = inp.selectionStart; inp.value = cleanCode(inp.value); try { inp.setSelectionRange(p, p) } catch (x) { } };
+    inp.onkeydown = ev => { if (ev.key === 'Enter') go() };
+    shell(iabBanner(), el('div', { class: 'card' }, el('h1', {}, 'Вхід до тесту'), el('p', { class: 'mu' }, 'Введіть код, який дав учитель, або відкрийте посилання чи QR-код.'), inp, e, el('button', { class: 'wide', onclick: go }, 'Продовжити →')));
+    setTimeout(() => inp.focus(), 50);
+  }
+
+  async function signIn() {
+    if (AU.currentUser) return AU.currentUser.uid;
+    const c = await AU.signInAnonymously();
+    return c.user.uid;
+  }
+
+  /* ---------- 2. сесія за кодом ---------- */
+  async function join(code) {
+    shell(el('div', { class: 'card center mu' }, 'Підключення…'));
+    try { UID = await signIn() } catch (e) { return fail('Не вдалося підключитися: ' + AE(e), () => join(code)) }
+    let c;
+    try { c = (await T('codes/' + code).once('value')).val() } catch (e) { return fail('Немає зв’язку з сервером. Перевірте інтернет.', () => join(code)) }
+    if (!c || !c.s) return codeScreen(code, 'Тест із таким кодом не знайдено. Перевірте код.');
+    SID = c.s;
+    S = (await T('sessions/' + SID).once('value')).val();
+    if (!S) return codeScreen(code, 'Тест не знайдено або його видалено.');
+    // уже обирав себе на цьому пристрої?
+    const saved = lsGet('ot_' + SID);
+    if (saved && saved.sk) {
+      const v = (await T('claims/' + SID + '/' + saved.sk).once('value')).val();
+      if (v === UID) { SK = saved.sk; ME = saved.me; return attemptFlow() }
+    }
+    if (S.state === 'done') return endedScreen();
+    pickScreen();
+  }
+
+  /* ---------- 3. хто я ---------- */
+  async function pickScreen() {
+    const [ros, cl] = await Promise.all([
+      db.ref('classes/' + S.o + '/' + S.cls + '/roster').once('value').then(s => s.val() || {}, () => ({})),
+      T('claims/' + SID).once('value').then(s => s.val() || {}, () => ({}))]);
+    const list = Object.keys(ros).map(k => Object.assign({ k }, ros[k])).sort(byName);
+    const err = el('div', { class: 'err', role: 'alert' });
+    const filt = el('input', { type: 'search', placeholder: 'Пошук за прізвищем…', 'aria-label': 'Пошук у списку', autocomplete: 'off' });
+    const ul = el('div', { class: 'roster' });
+    const draw = () => {
+      ul.textContent = '';
+      const f = filt.value.trim().toLowerCase();
+      list.filter(x => !f || fullName(x).toLowerCase().includes(f)).forEach(x => {
+        const taken = cl[x.k] && cl[x.k] !== UID;
+        ul.append(el('button', { class: 'rname' + (taken ? ' taken' : ''), disabled: taken, onclick: () => claim(x.k, { ln: x.ln, fn: x.fn, cls: S.clsName }, err) },
+          el('span', {}, fullName(x)), taken ? el('span', { class: 'mu small' }, 'вже увійшов') : ''));
+      });
+      if (!ul.children.length) ul.append(el('div', { class: 'mu small' }, list.length ? 'Нікого не знайдено' : 'Список класу порожній. Скористайтеся кнопкою нижче.'));
+    };
+    filt.oninput = draw; draw();
+    shell(iabBanner(), el('div', { class: 'card' },
+      el('div', { class: 'eyebrow' }, S.clsName || ''), el('h1', {}, S.title), S.topic ? el('p', { class: 'mu' }, S.topic) : '',
+      el('h2', {}, 'Оберіть себе у списку'), list.length > 12 ? filt : '', ul, err,
+      el('button', { class: 'g wide', onclick: guestScreen }, '🙋 Мене немає у списку')));
+  }
+  function guestScreen() {
+    const ln = el('input', { placeholder: 'Прізвище', autocomplete: 'family-name', autocapitalize: 'words' }),
+      fn = el('input', { placeholder: 'Ім’я', autocomplete: 'given-name', autocapitalize: 'words' }),
+      cls = el('input', { placeholder: 'Клас', value: S.clsName || '' }),
+      note = el('input', { placeholder: 'Примітка (необов’язково): сімейна форма, екстернат…' }), err = el('div', { class: 'err', role: 'alert' });
+    const go = () => {
+      const L = ln.value.trim().replace(/\s+/g, ' '), F = fn.value.trim().replace(/\s+/g, ' ');
+      if (L.length < 2 || F.length < 2) { err.textContent = 'Введіть прізвище та ім’я'; return }
+      claim('g_' + slug(F + ' ' + L), { ln: L, fn: F, cls: cls.value.trim() || S.clsName || '', guest: true, note: note.value.trim().slice(0, 80) }, err);
+    };
+    shell(el('div', { class: 'card' }, el('h1', {}, 'Вхід без списку'),
+      el('p', { class: 'mu' }, 'Для учнів, яких немає у списку класу (сімейна чи екстернатна форма навчання, нові учні). Учитель побачить позначку «гість».'),
+      el('label', {}, 'Прізвище', ln), el('label', {}, 'Ім’я', fn), el('label', {}, 'Клас', cls), el('label', {}, 'Примітка', note), err,
+      el('div', { class: 'row' }, el('button', { class: 'g', onclick: pickScreen }, '← До списку'), el('button', { onclick: go }, 'Увійти'))));
+    setTimeout(() => ln.focus(), 50);
+  }
+  async function claim(sk, me, err) {
+    err.textContent = '';
+    try { await T('claims/' + SID + '/' + sk).set(UID) }
+    catch (e) {
+      const v = (await T('claims/' + SID + '/' + sk).once('value').catch(() => null));
+      if (!v || v.val() !== UID) { err.textContent = S.state === 'done' ? 'Тест уже завершено.' : 'Під цим іменем уже увійшли з іншого пристрою. Якщо це ви — попросіть учителя розблокувати ім’я.'; return }
+    }
+    SK = sk; ME = me; lsSet('ot_' + SID, { sk, me });
+    attemptFlow();
+  }
+
+  /* ---------- 4. спроба ---------- */
+  async function attemptFlow() {
+    offAll();
+    const all = (await T('att/' + SID + '/' + UID).once('value')).val() || {};
+    CTL = (await T('ctl/' + SID + '/' + UID).once('value')).val() || {};
+    const ns = Object.keys(all).map(Number).filter(n => n > 0).sort((a, b) => a - b);
+    const last = ns.length ? ns[ns.length - 1] : 0;
+    if (last && all[last].st !== 'done') { N = last; return run() }
+    S = (await T('sessions/' + SID).once('value')).val() || S;
+    if (S.state === 'done') return endedScreen(last);
+    const allowed = (S.set && S.set.att || 1) + Object.keys(CTL.allow || {}).length;
+    if (last && last >= allowed) return endedScreen(last);
+    N = last + 1;
+    if (last) {   // уже була завершена спроба, вчитель дозволив ще одну
+      const ok = await new Promise(r => shell(el('div', { class: 'card center' }, el('h1', {}, 'Нова спроба'), el('p', {}, 'Учитель дозволив вам ще одну спробу (' + N + ').'),
+        el('button', { onclick: () => r(true) }, 'Почати спробу ' + N), el('button', { class: 'g', onclick: () => r(false) }, 'Переглянути попередню'))));
+      if (!ok) return endedScreen(last);
+    }
+    try {
+      await T('att/' + SID + '/' + UID + '/' + N).set({ sk: SK, ln: ME.ln, fn: ME.fn, cls: ME.cls || '', guest: !!ME.guest, note: ME.note || '', n: N, seed: uid8(), st: 'wait', dev: DEV.label, t0: SV(), hb: SV() });
+    } catch (e) { return fail('Не вдалося почати спробу: ' + AE(e), attemptFlow) }
+    run();
+  }
+
+  /* ---------- 5. лобі + тест ---------- */
+  function run() {
+    const aRef = T('att/' + SID + '/' + UID + '/' + N);
+    let started = false, conn = true, pend = 0, fxCount = 0, builtSeed = null;
+    const pendIds = {};
+    const setSave = () => { if (player) player.setSaved(!conn ? 'off' : pend ? 'wait' : 'ok') };
+    on(db.ref('.info/connected'), 'value', s => {
+      conn = !!s.val(); setSave();
+      if (conn) { aRef.child('on').onDisconnect().set(false); aRef.child('on').set(true).catch(() => { }) }
+    });
+    const hb = setInterval(() => { aRef.child('hb').set(SV()).catch(() => { }) }, 15000);
+    subs.push(() => clearInterval(hb));
+
+    const deadline = () => S && S.endAt ? S.endAt + (CTL.extra || 0) : 0;
+    const lockMsg = () => S.state === 'pause' ? '⏸ Учитель призупинив тест. Зачекайте…' : (CTL.lock || (A && A.lk)) ? '🔒 Тест заблоковано вчителем через вихід зі сторінки. Зачекайте, доки вчитель розблокує.' : '';
+    const isLocked = () => S.state === 'pause' || !!CTL.lock || !!(A && A.lk);
+
+    on(T('sessions/' + SID), 'value', s => {
+      const v = s.val(); if (!v) return; S = v;
+      if (!started && S.state === 'run' && A) startTest();
+      if (started && player) {
+        player.setLocked(isLocked(), lockMsg());
+        if (S.set && S.set.pace === 'teacher') player.setCur(S.cq || 0);
+        if (S.reveal) player.setReveal(S.reveal);
+        player.tick();
+      }
+      if (S.state === 'done') finish('teacher');
+      if (!started) lobby();
+    });
+    on(T('ctl/' + SID + '/' + UID), 'value', s => {
+      CTL = s.val() || {};
+      if (player) { player.setLocked(isLocked(), lockMsg()); player.tick() }
+      if (CTL.end) finish('teacher');
+    });
+    on(aRef, 'value', s => {
+      const v = s.val(); if (!v) return;
+      const first = !A; A = v; fxCount = Object.keys(v.fx || {}).length;
+      if (A.st === 'done') return finish(A.why || 'user', true);
+      if (player && builtSeed && A.seed !== builtSeed) {          // відповіді перенесено з іншого пристрою: інший порядок питань
+        if (fw) { fw.stop(); fw = null } player.destroy(); player = null; started = false; return startTest();
+      }
+      if (player) {                                                // підхопити відповіді, що з'явилися на сервері (перенесення)
+        const mine = player.answers();
+        for (const id in (A.ans || {})) if (!(id in pendIds) && JSON.stringify(mine[id]) !== JSON.stringify(A.ans[id].v)) player.setAnswer(id, A.ans[id].v);
+        player.setLocked(isLocked(), lockMsg());
+      }
+      if (first && !started) { if (S.state === 'run') startTest(); else lobby() }
+    });
+    on(T('fb/' + SID + '/' + UID + '/' + N + '/live'), 'value', s => { if (player) player.setLive(s.val() || {}) });
+
+    function lobby() {
+      if (started || !A) return;
+      const st = S.set || {};
+      const rules = [
+        'Питань: ' + (S.order || []).length + (st.limit ? ' · час: ' + Math.round(st.limit / 60) + ' хв' : ' · без обмеження часу'),
+        st.pace === 'teacher' ? 'Питання відкриває вчитель, по одному для всіх.' : (st.back === false ? 'Повертатися до попередніх питань не можна.' : 'Між питаннями можна переходити вільно.'),
+        st.fx && st.fx !== 'off' ? 'Виходи зі сторінки тесту (інша вкладка, застосунок, вікно) фіксуються, і вчитель їх бачить.' : '',
+        st.fx === 'lock' ? 'Після ' + (st.fxN || 3) + ' виходів тест блокується до рішення вчителя.' : '',
+        st.fx === 'submit' ? 'Після ' + (st.fxN || 3) + ' виходів тест здається автоматично.' : '',
+        'Відповіді зберігаються автоматично після кожної зміни.'
+      ].filter(Boolean);
+      shell(iabBanner(), el('div', { class: 'card' },
+        el('div', { class: 'eyebrow' }, (ME.cls || S.clsName || '') + ' · ' + fullName(ME)), el('h1', {}, S.title), S.topic ? el('p', { class: 'mu' }, S.topic) : '',
+        st.desc ? mdEl(st.desc) : '',
+        el('ul', { class: 'rules' }, rules.map(r => el('li', {}, r))),
+        el('div', { class: 'lobby' }, el('div', { class: 'pulse' }), S.state === 'pause' ? 'Тест призупинено. Зачекайте…' : 'Очікуємо, коли вчитель розпочне тест…'),
+        el('button', { class: 'g small', onclick: async () => { if (await ask('Вийти?', 'Ви зможете повернутися за тим самим кодом.', 'Вийти')) { offAll(); location.href = location.pathname } } }, 'Це не я / вийти')));
+    }
+
+    async function startTest() {
+      if (started) return; started = true;
+      if (A.st === 'wait') aRef.child('st').set('run').catch(() => { });
+      const st = S.set || {};
+      if (st.fs && DEV.fsOk && !document.fullscreenElement) {
+        await new Promise(r => shell(el('div', { class: 'card center' }, el('h1', {}, 'Повноекранний режим'),
+          el('p', {}, 'Для цього тесту потрібен повноекранний режим. Вихід із нього рахується як вихід зі сторінки.'),
+          el('button', { class: 'wide', onclick: () => { const d = document.documentElement; const f = d.requestFullscreen || d.webkitRequestFullscreen; try { const p = f && f.call(d); (p && p.then ? p : Promise.resolve()).finally(r) } catch (e) { r() } } }, '⛶ Почати тест'))));
+      }
+      const order = st.pace === 'teacher' || st.shufQ === false ? S.order.slice() : shuffled(S.order, A.seed + '|Q');
+      builtSeed = A.seed;
+      clear();
+      const root = el('div', { class: 'proot' }); $app.append(root);
+      const ans = {}; for (const id in (A.ans || {})) ans[id] = A.ans[id].v;
+      const timers = {}, counts = {};
+      player = Player(root, {
+        title: S.title, who: fullName(ME), qs: S.qs, order, seed: A.seed, answers: ans, flags: A.fl || [], pace: st.pace, curQ: S.cq || 0,
+        shuffleOpts: st.shufO !== false, now, deadline,
+        onAnswer(id, v) {
+          clearTimeout(timers[id]); if (!pendIds[id]) { pend++; pendIds[id] = 1 } setSave();
+          timers[id] = setTimeout(() => {
+            delete pendIds[id];
+            counts[id] = (counts[id] || (A.ans && A.ans[id] && A.ans[id].c) || 0) + 1;
+            const val = GR.isEmpty(S.qs[id].t, v) ? null : { v, at: SV(), c: counts[id] };
+            aRef.child('ans/' + id).set(val).then(() => { pend = Math.max(0, pend - 1); setSave() }, e => { pend = Math.max(0, pend - 1); setSave(); if (String(e).includes('PERMISSION')) toast('Відповідь не прийнято: час вийшов або тест закрито', 'err') });
+          }, typeof v === 'string' ? 700 : 150);
+        },
+        onNav(i) { aRef.child('cur').set(i).catch(() => { }) },
+        onFlag(list) { aRef.child('fl').set(list.length ? list : null).catch(() => { }) },
+        onSubmit: why => finish(why)
+      });
+      player.setLocked(isLocked(), lockMsg());
+      if (S.reveal) player.setReveal(S.reveal);
+      setSave();
+      // контроль фокусу
+      if (st.fx !== 'off') {
+        fw = FocusWatch({
+          minMs: st.fxMin == null ? 1500 : st.fxMin, now, wantFs: () => !!st.fs && DEV.fsOk,
+          onOut: o => { aRef.child('fo').set({ a: o.a, q: player.cur() + 1, why: o.why }).catch(() => { }) },
+          onCancel: () => { aRef.child('fo').remove().catch(() => { }) },
+          onBack: seg => {
+            aRef.child('fo').remove().catch(() => { });
+            aRef.child('fx').push({ a: seg.a, b: seg.b, q: player.cur() + 1, why: seg.why }).catch(() => { });
+            fxCount++;
+            const lim = st.fxN || 3, since = fxCount - (A.ub || 0);
+            if (st.fx === 'submit' && fxCount >= lim) return finish('fx');
+            if (st.fx === 'lock' && since >= lim) { aRef.child('lk').set(true).catch(() => { }); return }
+            if (st.fx === 'warn' || st.fx === 'lock' || st.fx === 'submit') {
+              const left = st.fx === 'log' ? 0 : (st.fx === 'lock' ? lim - since : lim - fxCount);
+              let m = null;
+              m = modal('Ви виходили зі сторінки тесту', el('div', {}, el('p', {}, 'Вихід на ' + fmtDur(seg.b - seg.a) + ' зафіксовано, учитель його бачить.'),
+                st.fx !== 'warn' ? el('p', { class: 'banner warn' }, 'Залишилося виходів: ' + left + '. Потім тест буде ' + (st.fx === 'lock' ? 'заблоковано.' : 'здано автоматично.')) : ''),
+                { foot: [el('button', { onclick: () => m && m.close() }, 'Зрозуміло, продовжую')] });
+            }
+          },
+          onFsExit: () => {
+            const m = modal('Повноекранний режим вимкнено', el('p', {}, 'Поверніться в повноекранний режим, щоб продовжити.'),
+              { esc: false, outside: false, foot: [el('button', { onclick: () => { fw.requestFs().then(() => m.close()) } }, '⛶ Повернутися')] });
+          }
+        });
+      }
+    }
+
+    let finishing = false;
+    async function finish(why, already) {
+      if (finishing) return; finishing = true;
+      if (fw) { fw.stop(); fw = null }
+      if (player) player.finish();
+      if (!already) {
+        // дочекатися збереження відкладених відповідей
+        if (player) {
+          const a = player.answers();
+          const upd = {};
+          for (const id in a) { const cur = A && A.ans && A.ans[id]; if (!GR.isEmpty(S.qs[id].t, a[id]) && (!cur || JSON.stringify(cur.v) !== JSON.stringify(a[id]))) upd['ans/' + id] = { v: a[id], at: SV(), c: (cur && cur.c || 0) + 1 } }
+          if (Object.keys(upd).length) await aRef.update(upd).catch(() => { });
+        }
+        await aRef.update({ st: 'done', sub: SV(), why: why || 'user', fo: null }).catch(() => { });
+      }
+      try { if (document.fullscreenElement) document.exitFullscreen() } catch (e) { }
+      offAll();
+      endedScreen(N);
+    }
+  }
+
+  /* ---------- 6. після здачі ---------- */
+  function endedScreen(n) {
+    offAll();
+    const box = el('div', { class: 'card center' }, el('div', { class: 'big ok' }, '✓'), el('h1', {}, n ? 'Тест здано' : 'Тест завершено'),
+      el('p', { class: 'mu' }, S ? S.title : ''), el('div', { class: 'fbwait mu' }, n ? 'Відповіді надіслано. Результати з’являться, коли їх відкриє вчитель.' : 'Цей тест уже завершено.'));
+    const res = el('div', {});
+    shell(box, res);
+    if (!n) return;
+    on(T('fb/' + SID + '/' + UID + '/' + n), 'value', s => {
+      const f = s.val(); res.textContent = '';
+      if (!f || !f.lvl) return;
+      box.querySelector('.fbwait').textContent = '';
+      res.append(el('div', { class: 'card score' },
+        el('div', { class: 'gr' }, el('span', {}, 'Оцінка'), el('b', {}, f.pend ? (f.gr + '*') : f.gr)),
+        el('div', {}, el('div', { class: 'big2' }, fmtNum(f.sc) + ' з ' + fmtNum(f.mx) + ' балів'), el('div', { class: 'mu' }, fmtNum(f.pct) + ' %'),
+          f.cnt ? el('div', { class: 'cnts' }, ['ok', 'part', 'bad', 'none'].map(k => el('span', { class: 'chip st-' + k }, ST_SYM[k] + ' ' + (f.cnt[k] || 0)))) : '',
+          f.pend ? el('div', { class: 'mu small' }, '* попередня: частину відповідей ще перевіряє вчитель') : '')));
+      if (f.lvl === 'marks' || f.lvl === 'keys') {
+        const ord = S.order || Object.keys(S.qs || {});
+        const list = el('div', { class: 'review' });
+        T('att/' + SID + '/' + UID + '/' + n + '/ans').once('value').then(a => {
+          const ans = a.val() || {};
+          ord.forEach((id, i) => {
+            const q = S.qs[id]; if (!q) return;
+            const stt = (f.q || {})[id] || 'none';
+            const card = el('div', { class: 'rq st-' + stt }, el('div', { class: 'qtop' }, el('span', { class: 'qno' }, 'Питання ' + (i + 1)), el('span', { class: 'chip st-' + stt }, ST_SYM[stt] + ' ' + ST_LBL[stt])),
+              mdEl(q.text, 'qtext'), q.img ? el('img', { src: q.img, class: 'qimg', alt: '' }) : '');
+            if (f.lvl === 'keys') card.append(QV.render(q, { value: ans[id] && ans[id].v, ro: true, seed: 'r', shuffle: false, key: (f.k || {})[id] }).el);
+            else card.append(el('div', { class: 'mu' }, 'Ваша відповідь: ', el('b', {}, QV.ansText(q, ans[id] && ans[id].v))));
+            if (f.lvl === 'keys' && f.ex && f.ex[id]) card.append(el('div', { class: 'expl' }, '💡 ', f.ex[id]));
+            list.append(card);
+          });
+          res.append(list);
+        });
+      }
+    });
+  }
+
+  /* ---------- старт ---------- */
+  try { fbInit('stu') } catch (e) { return fail('Не вдалося завантажити сторінку. Оновіть її.') }
+  const c = cleanCode(qs.get('t') || qs.get('c') || '');
+  if (c.length === 6) join(c); else codeScreen();
+})();

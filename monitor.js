@@ -1,0 +1,331 @@
+/* Онлайн-тести · живий моніторинг запуску «Наживо»: оцінювання в кабінеті (варіант B), таблиця «учень × питання», деталі учня */
+async function monitorView(sid) {
+  let S = (await T('sessions/' + sid).once('value').catch(() => null))?.val();
+  if (!S) { mainEl.append(el('div', { class: 'panel empty' }, 'Запуск не знайдено. ', el('a', { href: '#runs' }, 'До запусків'))); return }
+  if (S.o !== TA.uid) { mainEl.append(el('div', { class: 'panel empty' }, 'Це не ваш запуск.')); return }
+  const K = ((await T('skeys/' + sid).once('value')).val() || {}).k || {};
+  let ATT = {}, CTL = {}, CL = {}, RES = {}, MAN = {}, ROS = {}, FBP = {}, open = null, sortBy = 'name', filt = 'all', demo = false, ready = false, pending = false, built = false;
+  const subs = [];
+  const on = (ref, fn) => { const h = s => { fn(s.val()); schedule() }; ref.on('value', h, e => toast(AE(e), 'err')); subs.push(() => ref.off('value', h)) };
+  TA.cleanup.push(() => { subs.forEach(f => f()); clearInterval(tk) });
+  const base = location.href.split(/[?#]/)[0].replace(/teacher\.html$/, '');
+  const link = base + '?t=' + S.code;
+  const pctOf = r => r ? r.pct : 0;
+
+  /* ---------- розмітка ---------- */
+  const titleEl = el('h1', {}, S.title);
+  const stateChip = el('span', { class: 'chip' });
+  const ctlBox = el('div', { class: 'row' }), paceBox = el('div', { class: 'row' }), kpis = el('div', { class: 'kpis' });
+  const timerEl = el('span', { class: 'codebig', style: { background: 'var(--none-bg)', color: 'var(--ink)' } });
+  const cb = el('button', { class: 'g small', onclick: () => copyText(S.code, cb) }, '📋 Код'), lb = el('button', { class: 'g small', onclick: () => copyText(link, lb) }, '🔗 Посилання');
+  const sortSel = el('select', { style: { width: 'auto' } }, el('option', { value: 'name' }, 'За прізвищем'), el('option', { value: 'prog' }, 'За прогресом'), el('option', { value: 'score' }, 'За балом'), el('option', { value: 'fx' }, 'За виходами'));
+  sortSel.onchange = () => { sortBy = sortSel.value; draw() };
+  const filtSel = el('select', { style: { width: 'auto' } }, el('option', { value: 'all' }, 'Усі учні'), el('option', { value: 'fx' }, 'Лише з виходами'), el('option', { value: 'notdone' }, 'Ще не здали'), el('option', { value: 'pend' }, 'Чекають перевірки'));
+  filtSel.onchange = () => { filt = filtSel.value; draw() };
+  const demoB = el('button', { class: 'g small', title: 'Сховати прізвища, бали й виходи для показу в Zoom', onclick: () => { demo = !demo; demoB.classList.toggle('on', demo); wrap.classList.toggle('demo', demo); draw() } }, '🎥 Демонстрація');
+  const table = el('table', { class: 'mt' }), wrap = el('div', { class: 'mtable-w' }, table);
+  const distBox = el('div', { class: 'panel', style: { display: 'none' } });
+  mainEl.append(
+    el('div', { class: 'thead' }, el('button', { class: 'g small', onclick: () => location.hash = '#runs' }, '← Запуски'), titleEl, stateChip),
+    el('div', { class: 'panel' },
+      el('div', { class: 'mon-top' },
+        el('div', {}, el('div', { class: 'mu small' }, S.clsName + ' · наживо' + (S.topic ? ' · ' + S.topic : '')), el('div', { class: 'codebig', title: 'Код для учнів' }, S.code)),
+        el('div', { class: 'row' }, cb, lb, el('button', { class: 'g small', onclick: () => qrModal(S.title, link, S.code) }, '📱 QR')),
+        el('div', { class: 'grow' }), timerEl),
+      el('div', { class: 'row', style: { marginTop: '12px' } }, ctlBox, el('div', { class: 'grow' }), kpis),
+      paceBox),
+    distBox,
+    el('div', { class: 'row', style: { margin: '6px 0 10px' } }, sortSel, filtSel, demoB, el('div', { class: 'grow' }),
+      el('span', { class: 'mu small' }, el('span', { class: 'chip st-ok' }, '✓'), ' ', el('span', { class: 'chip st-part' }, '½'), ' ', el('span', { class: 'chip st-bad' }, '✗'), ' ', el('span', { class: 'chip st-pend' }, '?'), ' ', el('span', { class: 'chip' }, '—'))),
+    wrap);
+
+  /* ---------- дані ---------- */
+  on(T('sessions/' + sid), v => { if (v) S = v });
+  on(T('att/' + sid), v => { ATT = v || {} });
+  on(T('ctl/' + sid), v => { CTL = v || {} });
+  on(T('claims/' + sid), v => { CL = v || {} });
+  on(T('res/' + sid), v => { RES = v || {} });
+  on(T('man/' + sid), v => { MAN = v || {} });
+  on(db.ref('classes/' + TA.uid + '/' + S.cls + '/roster'), v => { ROS = v || {} });
+
+  /* поточна (остання) спроба кожного пристрою */
+  const latest = uid => { const a = ATT[uid] || {}; const ns = Object.keys(a).map(Number).filter(n => n > 0).sort((x, y) => y - x); return ns.length ? { n: ns[0], a: a[ns[0]] } : null };
+  const fxList = a => Object.values(a.fx || {}).sort((x, y) => x.a - y.a);
+  const fxTotal = a => fxList(a).reduce((s, x) => s + Math.max(0, x.b - x.a), 0) + (a.fo ? Math.max(0, now() - a.fo.a) : 0);
+  const isOnline = a => a.on !== false && a.hb && now() - a.hb < 45000;
+  const deadlineOf = uid => S.endAt ? S.endAt + ((CTL[uid] || {}).extra || 0) : 0;
+
+  /* ---------- оцінювання в кабінеті (варіант B) ---------- */
+  const lastW = {};            // що вже записали: щоб не писати те саме повторно
+  const sig = r => r.sc + '|' + Object.keys(r.q).map(k => r.q[k].st + r.q[k].f).join(',');
+  function gradeAll() {
+    const set = S.set || {}, u = {};
+    for (const uid in ATT) for (const n in ATT[uid]) {
+      const a = ATT[uid][n]; if (!a || a.mv) continue;
+      const man = (MAN[uid] || {})[n] || null;
+      const r = GR.attempt(S.qs, S.order, K, a.ans || {}, man, { partial: set.partial !== false });
+      const key = uid + '/' + n, s = sig(r);
+      const old = (RES[uid] || {})[n];
+      if (lastW[key] !== s && !(old && sig(old) === s)) { u['tests/res/' + sid + '/' + key] = r; lastW[key] = s }
+      // миттєва перевірка після кожної відповіді
+      if (set.instant && a.st !== 'done') {
+        const live = {}; Object.keys(a.ans || {}).forEach(id => { if (r.q[id] && r.q[id].st !== 'none') live[id] = r.q[id].st });
+        const ls = JSON.stringify(live); if (FBP[key + 'L'] !== ls) { u['tests/fb/' + sid + '/' + key + '/live'] = live; FBP[key + 'L'] = ls }
+      }
+      // підсумок для учня
+      if (a.st === 'done' && set.show !== 'none' && (set.when === 'now' || S.pub)) {
+        const f = { lvl: set.show, sc: r.sc, mx: r.mx, pct: r.pct, gr: r.gr, cnt: r.cnt, pend: r.pend };
+        if (set.show === 'marks' || set.show === 'keys') { f.q = {}; for (const id in r.q) f.q[id] = r.q[id].st }
+        if (set.show === 'keys') { f.k = {}; f.ex = {}; for (const id in K) { const k = Object.assign({}, K[id]); if (k.ex) { f.ex[id] = k.ex; delete k.ex } delete k.crit; f.k[id] = k } }
+        const fs = JSON.stringify(f);
+        if (FBP[key] !== fs) { for (const kk in f) u['tests/fb/' + sid + '/' + key + '/' + kk] = f[kk]; FBP[key] = fs }
+      }
+    }
+    if (Object.keys(u).length) db.ref().update(u).catch(e => console.warn('grade write', e));
+  }
+
+  /* ---------- перенесення відповідей на новий пристрій (після «розблокувати ім’я») ---------- */
+  const merged = {};
+  function autoMerge() {
+    const bySk = {};
+    for (const uid in ATT) { const L = latest(uid); if (L && !L.a.mv) (bySk[L.a.sk] = bySk[L.a.sk] || []).push({ uid, ...L }) }
+    for (const sk in bySk) {
+      const g = bySk[sk]; if (g.length < 2) continue;
+      const cur = g.find(x => CL[sk] === x.uid); if (!cur) continue;
+      g.filter(x => x !== cur).forEach(old => {
+        const k = old.uid + '>' + cur.uid; if (merged[k]) return; merged[k] = 1;
+        const u = {};
+        if (old.a.st !== 'done' && !Object.keys(cur.a.ans || {}).length) {
+          const base = 'tests/att/' + sid + '/' + cur.uid + '/' + cur.n + '/';
+          ['ans', 'fx', 'fl', 'seed', 't0', 'cur', 'ub'].forEach(f => { if (old.a[f] != null) u[base + f] = old.a[f] });
+          toast('Відповіді ' + fullName(old.a) + ' перенесено на новий пристрій', 'ok');
+        }
+        u['tests/att/' + sid + '/' + old.uid + '/' + old.n + '/mv'] = cur.uid;
+        if (old.a.st !== 'done') u['tests/att/' + sid + '/' + old.uid + '/' + old.n + '/st'] = 'done';
+        db.ref().update(u).catch(e => toast(AE(e), 'err'));
+      });
+    }
+  }
+
+  /* ---------- сповіщення в кабінеті ---------- */
+  const prev = {};
+  function notify() {
+    if (!ready) { for (const uid in ATT) { const L = latest(uid); if (L) prev[uid] = { st: L.a.st, fx: Object.keys(L.a.fx || {}).length, lk: !!L.a.lk, fo: !!L.a.fo } } ready = true; return }
+    for (const uid in ATT) {
+      const L = latest(uid); if (!L || L.a.mv) continue;
+      const a = L.a, p = prev[uid] || {}, nm = demo ? 'Учень' : fullName(a);
+      if (a.st === 'done' && p.st && p.st !== 'done') toast('✓ ' + nm + ' здав(ла) тест', 'ok');
+      if (!p.st && a.st) toast('👋 ' + nm + ' приєднався(лась)', '', 2500);
+      const nfx = Object.keys(a.fx || {}).length;
+      if (nfx > (p.fx || 0)) { const last = fxList(a).pop(); toast('👁 ' + nm + ': вихід зі сторінки на ' + fmtDur(last.b - last.a) + ' (всього ' + nfx + ')', 'warn') }
+      if (a.lk && !p.lk) toast('🔒 ' + nm + ' — тест заблоковано після виходів. Розблокуйте в деталях учня.', 'err', 8000);
+      prev[uid] = { st: a.st, fx: nfx, lk: !!a.lk, fo: !!a.fo };
+    }
+  }
+
+  /* ---------- дії ---------- */
+  const setMy = st => T('my/' + TA.uid + '/' + sid + '/state').set(st).catch(() => { });
+  const act = {
+    start: async () => { const lim = (S.set || {}).limit || 0; await T('sessions/' + sid).update({ state: 'run', startAt: SV(), endAt: lim ? now() + lim * 1000 : 0 }); setMy('run') },
+    pause: async () => { await T('sessions/' + sid).update({ state: 'pause', pausedAt: now() }); setMy('pause') },
+    resume: async () => { const d = S.pausedAt ? now() - S.pausedAt : 0; await T('sessions/' + sid).update({ state: 'run', pausedAt: null, endAt: S.endAt ? S.endAt + d : 0 }); setMy('run') },
+    plus5: () => { if (S.endAt) T('sessions/' + sid + '/endAt').set(S.endAt + 300000) },
+    finish: async () => {
+      if (!(await ask('Завершити тест для всіх?', 'Учні, які ще не здали, здадуть тест автоматично з тими відповідями, що встигли дати.', 'Завершити', true))) return;
+      const u = { ['tests/sessions/' + sid + '/state']: 'done', ['tests/sessions/' + sid + '/endedAt']: SV(), ['tests/my/' + TA.uid + '/' + sid + '/state']: 'done' };
+      for (const uid in ATT) { const L = latest(uid); if (L && L.a.st !== 'done') { u['tests/att/' + sid + '/' + uid + '/' + L.n + '/st'] = 'done'; u['tests/att/' + sid + '/' + uid + '/' + L.n + '/why'] = 'teacher'; u['tests/att/' + sid + '/' + uid + '/' + L.n + '/sub'] = SV() } }
+      await db.ref().update(u);
+    },
+    publish: async () => { await T('sessions/' + sid + '/pub').set(true); toast('Результати опубліковано: учні бачать їх на своїй сторінці', 'ok') },
+    go: k => { const i = Math.max(0, Math.min(S.order.length - 1, k)); T('sessions/' + sid + '/cq').set(i) },
+    reveal: () => { const id = S.order[S.cq || 0]; const k = Object.assign({}, K[id]); delete k.crit; T('sessions/' + sid + '/reveal/' + id).set(k) }
+  };
+
+  /* ---------- малювання ---------- */
+  function schedule() { if (!built || pending) return; pending = true; requestAnimationFrame(() => { pending = false; autoMerge(); gradeAll(); notify(); draw() }) }
+  function rowsData() {
+    const rows = [], seenSk = new Set();
+    for (const uid in ATT) {
+      const L = latest(uid); if (!L || L.a.mv) continue;
+      const a = L.a, r = (RES[uid] || {})[L.n] || null;
+      seenSk.add(a.sk);
+      rows.push({ uid, n: L.n, a, r, nAns: Object.keys(a.ans || {}).length, fxN: Object.keys(a.fx || {}).length, fxT: fxTotal(a), ln: a.ln, fn: a.fn });
+    }
+    const missing = Object.keys(ROS).filter(k => !seenSk.has(k)).map(k => ({ miss: true, sk: k, ln: ROS[k].ln, fn: ROS[k].fn }));
+    return { rows, missing };
+  }
+  function draw() {
+    const set = S.set || {}, { rows, missing } = rowsData(), N = S.order.length;
+    // стан і кнопки
+    const SN = { lobby: ['🟡 Лобі: учні заходять', ''], run: ['🟢 Тест триває', 'st-ok'], pause: ['⏸ Пауза', 'st-part'], done: ['⏹ Завершено', ''] }[S.state] || [S.state, ''];
+    stateChip.textContent = SN[0]; stateChip.className = 'chip ' + SN[1];
+    ctlBox.textContent = '';
+    if (S.state === 'lobby') ctlBox.append(el('button', { class: 'ok', onclick: act.start }, '▶ Старт (' + rows.length + ' у лобі)'));
+    if (S.state === 'run') ctlBox.append(el('button', { class: 'g', onclick: act.pause }, '⏸ Пауза'), el('button', { class: 'g', disabled: !S.endAt, title: S.endAt ? '' : 'Тест без ліміту часу', onclick: act.plus5 }, '＋5 хв усім'));
+    if (S.state === 'pause') ctlBox.append(el('button', { class: 'ok', onclick: act.resume }, '▶ Продовжити'));
+    if (S.state !== 'done') ctlBox.append(el('button', { class: 'danger', onclick: act.finish }, '⏹ Завершити для всіх'));
+    if (set.show !== 'none' && set.when === 'pub') ctlBox.append(S.pub ? el('span', { class: 'chip st-ok' }, '✓ Результати опубліковано') : el('button', { onclick: act.publish, disabled: !rows.some(r => r.a.st === 'done') }, '📣 Опублікувати результати'));
+    // темп за вчителем
+    paceBox.textContent = ''; distBox.style.display = 'none';
+    if (set.pace === 'teacher' && S.state !== 'done') {
+      const i = S.cq || 0, id = S.order[i];
+      paceBox.style.marginTop = '12px';
+      paceBox.append(el('b', {}, 'Питання ' + (i + 1) + ' з ' + N + ':'), el('span', { class: 'mu', style: { maxWidth: '420px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, (S.qs[id].text || '').slice(0, 90)),
+        el('button', { class: 'g small', disabled: i === 0, onclick: () => act.go(i - 1) }, '← Попереднє'),
+        el('button', { class: 'small', disabled: i >= N - 1, onclick: () => act.go(i + 1) }, 'Наступне →'),
+        (S.reveal || {})[id] ? el('span', { class: 'chip st-ok' }, 'відповідь показано') : el('button', { class: 'g small', onclick: act.reveal }, '👁 Показати відповідь класу'));
+      distBox.style.display = ''; distBox.textContent = ''; distBox.append(el('b', {}, 'Відповіді класу на поточне питання'), distribution(id, rows));
+    }
+    // показники
+    const done = rows.filter(r => r.a.st === 'done').length, runN = rows.filter(r => r.a.st === 'run').length, wait = rows.filter(r => r.a.st === 'wait').length;
+    kpis.textContent = '';
+    [['не зайшли', missing.length], ['у лобі', wait], ['проходять', runN], ['здали', done]].forEach(([t, v]) => kpis.append(el('span', { class: 'kpi' }, el('b', {}, String(v)), t)));
+    const avg = rows.filter(r => r.r && r.a.st === 'done'); if (avg.length) kpis.append(el('span', { class: 'kpi' }, el('b', {}, fmtNum(avg.reduce((s, r) => s + r.r.pct, 0) / avg.length) + '%'), 'середній'));
+    // таймер
+    const dl = S.state === 'run' && S.endAt ? S.endAt - now() : S.state === 'pause' && S.endAt ? S.endAt - S.pausedAt : 0;
+    timerEl.textContent = S.endAt && S.state !== 'done' && S.state !== 'lobby' ? '⏱ ' + fmtClock(dl) : S.state === 'lobby' ? (set.limit ? '⏱ ' + Math.round(set.limit / 60) + ':00' : '⏱ без ліміту') : '';
+    timerEl.style.display = timerEl.textContent ? '' : 'none';
+    // фільтр і сортування
+    let list = rows.filter(r => filt === 'all' || (filt === 'fx' && r.fxN) || (filt === 'notdone' && r.a.st !== 'done') || (filt === 'pend' && r.r && r.r.pend));
+    const cmp = { name: byName, prog: (x, y) => y.nAns - x.nAns || byName(x, y), score: (x, y) => pctOf(y.r) - pctOf(x.r) || byName(x, y), fx: (x, y) => y.fxN - x.fxN || y.fxT - x.fxT || byName(x, y) }[sortBy];
+    list.sort(cmp);
+    // таблиця
+    table.textContent = '';
+    const hr = el('tr', {}, el('th', { class: 'sticky' }, 'Учень'));
+    S.order.forEach((id, i) => hr.append(el('th', { title: (QTYPES[S.qs[id].t] || {}).n + ': ' + (S.qs[id].text || '').slice(0, 120), style: { cursor: 'pointer' }, onclick: () => qStats(id, i, rows) }, 'П' + (i + 1))));
+    ['Прогрес', 'Бал', 'Оцінка', 'Час', 'Виходи'].forEach(t => hr.append(el('th', {}, t)));
+    const tb = el('tbody');
+    list.forEach(rw => {
+      const a = rw.a, r = rw.r, uid = rw.uid, lk = !!(a.lk || (CTL[uid] || {}).lock), onl = isOnline(a);
+      const myOrder = set.pace === 'teacher' || set.shufQ === false ? S.order : shuffled(S.order, a.seed + '|Q');
+      const curId = a.st === 'run' ? myOrder[a.cur || 0] : null;
+      const stl = lk ? ['lock', '🔒 заблоковано'] : a.st === 'done' ? ['done', '✓ здано' + (a.why === 'time' ? ' (час)' : a.why === 'fx' ? ' (виходи)' : a.why === 'teacher' ? ' (вчитель)' : '')] : a.st === 'wait' ? ['', 'у лобі'] : ['run', 'зараз на П' + (S.order.indexOf(curId) + 1)];
+      const tr = el('tr', { class: open === uid ? 'sel' : '', onclick: () => openDrawer(uid) },
+        el('td', { class: 'sticky sname' }, el('span', { class: 'dot' + (a.st === 'done' ? '' : onl ? ' on' : ' lost'), title: a.st === 'done' ? '' : onl ? 'на зв’язку' : 'немає зв’язку' }),
+          el('b', {}, demo ? '•••••' : fullName(a)), a.guest ? el('span', { class: 'tag' }, 'гість') : '', rw.n > 1 ? el('span', { class: 'tag' }, 'спроба ' + rw.n) : '', el('span', { class: 'stl ' + stl[0] }, stl[1])));
+      S.order.forEach(id => {
+        const st = r && r.q[id] ? r.q[id].st : ((a.ans || {})[id] ? 'pend' : 'none');
+        tr.append(el('td', { class: 'c' }, el('span', { class: 'cell st-' + st + (id === curId ? ' cur' : ''), title: ST_LBL[st] }, demo && st !== 'none' ? '•' : ST_SYM[st])));
+      });
+      tr.append(el('td', {}, el('span', { class: 'minibar' }, el('i', { style: { width: (N ? rw.nAns / N * 100 : 0) + '%' } })), rw.nAns + '/' + N),
+        el('td', { class: 'scol mono' }, r ? fmtNum(r.sc) + '/' + fmtNum(r.mx) : '—'),
+        el('td', { class: 'scol mono', style: { fontWeight: 800 } }, r && a.st === 'done' ? (r.pend ? r.gr + '*' : String(r.gr)) : r ? el('span', { class: 'mu' }, String(r.gr)) : '—'),
+        el('td', { class: 'mono small' }, a.t0 ? fmtDur((a.sub || now()) - (S.startAt && S.startAt > a.t0 ? S.startAt : a.t0)) : '—'),
+        el('td', { class: 'fxcol mono' + (a.fo ? ' fxcell out' : rw.fxN ? ' fxcell' : ''), title: a.fo ? 'Зараз поза сторінкою з ' + fmtHMS(a.fo.a) : '' }, rw.fxN || a.fo ? (rw.fxN + (a.fo ? '+1' : '')) + ' · ' + fmtDur(rw.fxT) : '—'));
+      tb.append(tr);
+    });
+    if (missing.length && (filt === 'all' || filt === 'notdone')) {
+      const names = missing.sort(byName).map(m => demo ? '•••' : fullName(m)).join(', ');
+      tb.append(el('tr', { style: { cursor: 'default' } }, el('td', { class: 'sticky sname', style: { verticalAlign: 'top' } }, el('span', { class: 'dot' }), el('b', {}, 'Не зайшли: ' + missing.length)),
+        el('td', { colspan: N + 5, class: 'mu small', style: { textAlign: 'left', whiteSpace: 'normal' } }, names)));
+    }
+    // підсумковий рядок: % правильних на кожне питання
+    const fr = el('tr', {}, el('td', { class: 'sticky' }, '% правильних'));
+    S.order.forEach(id => {
+      const got = rows.filter(x => x.r && x.r.q[id] && x.r.q[id].st !== 'none');
+      const ok = got.filter(x => x.r.q[id].st === 'ok').length, part = got.filter(x => x.r.q[id].st === 'part').length;
+      fr.append(el('td', { title: got.length ? 'Відповіли ' + got.length + ': ✓' + ok + ' ½' + part : 'Ще ніхто не відповів' }, got.length ? Math.round((ok + part / 2) / got.length * 100) + '' : '—'));
+    });
+    fr.append(el('td', {}), el('td', {}), el('td', {}), el('td', {}), el('td', {}));
+    table.append(el('thead', {}, hr), tb, el('tfoot', {}, fr));
+    if (!rows.length && !missing.length) tb.append(el('tr', {}, el('td', { colspan: N + 6, class: 'empty' }, 'Поки ніхто не зайшов. Покажіть учням код ', el('b', { class: 'mono' }, S.code), ' або QR-код.')));
+    if (open && !(drawer && drawer.contains(document.activeElement) && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName))) drawDrawer();
+  }
+
+  /* розподіл відповідей на питання */
+  function distribution(id, rows) {
+    const q = S.qs[id], k = K[id] || {}, box = el('div', { class: 'dist' });
+    const answers = rows.map(r => (r.a.ans || {})[id]).filter(Boolean).map(x => x.v);
+    if (['one', 'multi', 'img', 'tf'].includes(q.t)) {
+      const opts = q.t === 'tf' ? [{ id: true, t: q.lbl === 'tf' ? 'Правда' : 'Так' }, { id: false, t: q.lbl === 'tf' ? 'Хибність' : 'Ні' }] : q.opts;
+      const C = q.t === 'tf' ? [!!k.v] : [].concat(k.c || []);
+      opts.forEach((o, i) => {
+        const n = answers.filter(v => Array.isArray(v) ? v.includes(o.id) : v === o.id).length;
+        box.append(el('div', { class: 'distrow' + (C.includes(o.id) ? ' key' : '') }, el('span', {}, (C.includes(o.id) ? '✓ ' : '') + (o.t || '🖼 ' + (i + 1))), el('span', { class: 'b' }, el('i', { style: { width: (answers.length ? n / answers.length * 100 : 0) + '%' } })), el('b', { class: 'mono' }, String(n))));
+      });
+    } else {
+      const cnt = {}; answers.forEach(v => { const t = QV.ansText(q, v); cnt[t] = (cnt[t] || 0) + 1 });
+      Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a]).slice(0, 12).forEach(t => box.append(el('div', { class: 'distrow' }, el('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis' } }, t), el('span', { class: 'b' }, el('i', { style: { width: cnt[t] / answers.length * 100 + '%' } })), el('b', { class: 'mono' }, String(cnt[t])))));
+    }
+    box.append(el('div', { class: 'mu small' }, 'Відповіли: ' + answers.length + ' · правильна: ' + QV.keyText(q, k)));
+    return box;
+  }
+  function qStats(id, i, rows) {
+    const q = S.qs[id];
+    modal('Питання ' + (i + 1) + ' · ' + QTYPES[q.t].n, el('div', {}, mdEl(q.text, 'qtext'), q.img ? el('img', { src: q.img, class: 'qimg', alt: '' }) : '', distribution(id, rows)), { cls: 'mid' });
+  }
+
+  /* ---------- деталі учня ---------- */
+  let drawer = null;
+  function openDrawer(uid) { open = uid; if (!drawer) { drawer = el('aside', { class: 'drawer', role: 'dialog', 'aria-label': 'Деталі учня' }); document.body.append(drawer); TA.cleanup.push(() => drawer && drawer.remove()) } drawDrawer(); draw() }
+  function closeDrawer() { open = null; if (drawer) { drawer.remove(); drawer = null } draw() }
+  const escK = e => { if (e.key === 'Escape' && drawer && !document.querySelector('.mback')) closeDrawer() };
+  addEventListener('keydown', escK); TA.cleanup.push(() => removeEventListener('keydown', escK));
+  function drawDrawer() {
+    if (!drawer || !open) return;
+    const L = latest(open); if (!L) return closeDrawer();
+    const a = L.a, uid = open, n = L.n, r = (RES[uid] || {})[n], ctl = CTL[uid] || {}, lk = !!(a.lk || ctl.lock);
+    const aBase = 'att/' + sid + '/' + uid + '/' + n;
+    const sc = drawer.querySelector('.dbody') ? drawer.querySelector('.dbody').scrollTop : 0;
+    drawer.textContent = '';
+    const body = el('div', { class: 'dbody' });
+    drawer.append(el('header', {}, el('h3', {}, fullName(a)), el('button', { class: 'ib', 'aria-label': 'Закрити', onclick: closeDrawer }, '✕')), body);
+    const t0 = S.startAt && S.startAt > a.t0 ? S.startAt : a.t0, t1 = a.sub || now();
+    body.append(el('div', { class: 'mu small' }, [a.cls, a.guest ? 'гість' + (a.note ? ' (' + a.note + ')' : '') : '', a.dev, 'спроба ' + n].filter(Boolean).join(' · ')),
+      el('div', { class: 'kpis', style: { margin: '10px 0' } },
+        el('span', { class: 'kpi' }, el('b', {}, r ? fmtNum(r.sc) + '/' + fmtNum(r.mx) : '—'), 'балів'),
+        el('span', { class: 'kpi' }, el('b', {}, r ? r.gr + (r.pend ? '*' : '') : '—'), 'оцінка'),
+        el('span', { class: 'kpi' }, el('b', {}, a.t0 ? fmtDur(t1 - t0) : '—'), 'час'),
+        el('span', { class: 'kpi' }, el('b', {}, String(Object.keys(a.fx || {}).length)), 'виходів')),
+      r ? el('div', { class: 'cnts' }, ['ok', 'part', 'bad', 'none', 'pend'].map(k => el('span', { class: 'chip st-' + k }, ST_SYM[k] + ' ' + r.cnt[k]))) : '');
+    // дії
+    const acts = el('div', { class: 'row', style: { margin: '12px 0' } });
+    if (a.st !== 'done') {
+      acts.append(el('button', { class: 'g small', disabled: !S.endAt, onclick: () => T('ctl/' + sid + '/' + uid + '/extra').set((ctl.extra || 0) + 300000) }, '＋5 хв'));
+      acts.append(lk ? el('button', { class: 'ok small', onclick: () => { T('ctl/' + sid + '/' + uid + '/lock').set(null); T(aBase).update({ lk: null, ub: Object.keys(a.fx || {}).length }) } }, '🔓 Розблокувати')
+        : el('button', { class: 'g small', onclick: () => T('ctl/' + sid + '/' + uid + '/lock').set(true) }, '🔒 Заблокувати'));
+      acts.append(el('button', { class: 'g small', onclick: async () => { if (await ask('Завершити спробу?', 'Тест учня буде здано з поточними відповідями.', 'Завершити', true)) T(aBase).update({ st: 'done', why: 'teacher', sub: SV() }) } }, '⏹ Завершити спробу'));
+    } else if (S.state !== 'done') {
+      acts.append(el('button', { class: 'g small', onclick: async () => { if (await ask('Дозволити ще одну спробу?', 'Учень побачить кнопку «Почати спробу ' + (n + 1) + '». Попередня спроба збережеться.', 'Дозволити')) T('ctl/' + sid + '/' + uid + '/allow/' + (n + 1)).set(true) } }, '↻ Дозволити ще спробу'));
+    }
+    acts.append(el('button', { class: 'g small', title: 'Учень зможе увійти під своїм іменем з іншого пристрою. Відповіді перенесуться, поки цей кабінет відкритий.', onclick: async () => { if (await ask('Розблокувати ім’я?', 'Учень зможе увійти під цим іменем з іншого пристрою (наприклад, після збою). Відповіді перенесуться автоматично, поки цей кабінет відкритий.', 'Розблокувати')) { await T('claims/' + sid + '/' + a.sk).remove(); toast('Ім’я розблоковано') } } }, '🔑 Розблокувати ім’я'));
+    if (a.guest && S.cls) acts.append(el('button', { class: 'g small', onclick: async () => { const k = slug(a.fn + ' ' + a.ln); await db.ref('classes/' + TA.uid + '/' + S.cls + '/roster/' + k).set({ ln: a.ln, fn: a.fn }); toast(fullName(a) + ' додано до списку класу ' + S.clsName, 'ok') } }, '＋ До списку класу'));
+    body.append(acts);
+    if (lk) body.append(el('div', { class: 'banner err' }, a.lk ? '🔒 Тест заблоковано автоматично після ' + Object.keys(a.fx || {}).length + ' виходів.' : '🔒 Тест заблоковано вами.'));
+    // виходи
+    const fx = fxList(a);
+    if (fx.length || a.fo) {
+      const span = Math.max(1, t1 - t0), tl = el('div', { class: 'tl', title: 'Зелене — на сторінці тесту, червоне — поза нею' });
+      fx.concat(a.fo ? [{ a: a.fo.a, b: now(), q: a.fo.q }] : []).forEach(x => tl.append(el('i', { style: { left: Math.max(0, (x.a - t0) / span * 100) + '%', width: Math.max(.4, (x.b - x.a) / span * 100) + '%' } })));
+      body.append(el('h3', { style: { marginTop: '14px' } }, 'Виходи зі сторінки: ' + fx.length + (a.fo ? ' (+ зараз)' : '') + ' · ' + fmtDur(fxTotal(a))), tl,
+        el('div', { class: 'mu small' }, fx.map(x => fmtHMS(x.a) + '–' + fmtHMS(x.b) + ' (' + fmtDur(x.b - x.a) + ', П' + x.q + ({ blur: ', інше вікно', fs: ', вихід із повного екрана' }[x.why] || '') + ')').join('; ') + (a.fo ? (fx.length ? '; ' : '') + 'зараз поза сторінкою з ' + fmtHMS(a.fo.a) : '')));
+    }
+    // відповіді
+    body.append(el('h3', { style: { marginTop: '14px' } }, 'Відповіді'));
+    S.order.forEach((id, i) => {
+      const q = S.qs[id], v = ((a.ans || {})[id] || {}).v, rq = r && r.q[id] || { st: 'none', s: 0 }, pts = q.pts == null ? 1 : q.pts;
+      const manV = ((MAN[uid] || {})[n] || {})[id];
+      const inp = el('input', { type: 'number', min: 0, max: pts, step: '0.25', value: manV != null ? Math.round(manV * pts * 100) / 100 : '', placeholder: q.t === 'essay' ? 'бал' : fmtNum(rq.s), style: { width: '80px', minHeight: '34px', padding: '4px 8px' }, 'aria-label': 'Бал вручну' });
+      inp.onchange = () => { const x = inp.value === '' ? null : Math.max(0, Math.min(pts, parseFloat(String(inp.value).replace(',', '.')) || 0)) / pts; T('man/' + sid + '/' + uid + '/' + n + '/' + id).set(x == null ? null : Math.round(x * 10000) / 10000) };
+      body.append(el('div', { class: 'dq st-' + rq.st },
+        el('div', { class: 'row' }, el('b', {}, 'П' + (i + 1)), el('span', { class: 'chip st-' + rq.st }, ST_SYM[rq.st] + ' ' + ST_LBL[rq.st]), el('span', { class: 'grow mono small' }, fmtNum(rq.s) + ' / ' + fmtNum(pts)),
+          el('label', { class: 'small', style: { margin: 0, display: 'flex', gap: '6px', alignItems: 'center' }, title: 'Виставити бал вручну (порожньо — автоматично)' }, '✎', inp)),
+        mdEl((q.text || '').length > 400 ? q.text.slice(0, 400) + '…' : q.text, 'qtext'),
+        el('div', {}, 'Відповідь: ', el('span', { class: 'ans' }, QV.ansText(q, v))),
+        q.t !== 'essay' || (K[id] || {}).sample ? el('div', { class: 'key' }, 'Правильно: ' + QV.keyText(q, K[id])) : '',
+        q.t === 'essay' && (K[id] || {}).crit ? el('div', { class: 'mu small' }, 'Критерії: ' + K[id].crit) : ''));
+    });
+    body.scrollTop = sc;
+  }
+
+  /* ---------- годинник: таймер, дедлайн ---------- */
+  const tk = setInterval(() => {
+    if (S.state === 'run' && S.endAt) {
+      const u = {};
+      for (const uid in ATT) { const L = latest(uid); if (L && !L.a.mv && L.a.st !== 'done' && now() > deadlineOf(uid) + 5000) { const b = 'tests/att/' + sid + '/' + uid + '/' + L.n + '/'; u[b + 'st'] = 'done'; u[b + 'why'] = 'time'; u[b + 'sub'] = SV() } }
+      if (Object.keys(u).length) db.ref().update(u).catch(() => { });
+    }
+    draw();
+  }, 2000);
+  built = true; schedule();
+}
