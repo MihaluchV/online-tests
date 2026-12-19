@@ -8,7 +8,7 @@ const IMG = (() => {
     try { const v = (await db.ref('hub/gh/' + TA.uid).once('value')).val(); G = v && v.token && v.owner ? v : null } catch (e) { G = null }
     return G;
   }
-  const api = (g, path, opt = {}) => fetch('https://api.github.com/repos/' + encodeURIComponent(g.owner) + '/' + encodeURIComponent(IMG_REPO.repo) + '/' + path,
+  const api = (g, path, opt = {}) => fetch('https://api.github.com/repos/' + encodeURIComponent(g.owner) + '/' + encodeURIComponent(IMG_REPO.repo) + (path ? '/' + path : ''),
     Object.assign({ cache: 'no-store' }, opt, { headers: Object.assign({ Authorization: 'Bearer ' + g.token, Accept: 'application/vnd.github+json' }, opt.headers || {}) }));
   async function check() {
     const g = await token(); if (!g) return { ok: false, msg: 'Токен не знайдено' };
@@ -16,10 +16,11 @@ const IMG = (() => {
       const r = await api(g, '');
       if (r.status === 404) return { ok: false, msg: 'Репозиторій ' + g.owner + '/' + IMG_REPO.repo + ' не знайдено або токен не має до нього доступу. Додайте репозиторій до токена (Repository access).' };
       if (r.status === 401) return { ok: false, msg: 'Токен недійсний або прострочений. Створіть новий у кабінеті сайту-хаба.' };
+      if (!r.ok) return { ok: false, msg: 'GitHub відповів кодом ' + r.status + '. Перевірте права токена (Contents: Read and write).' };
       const j = await r.json();
       if (j.permissions && !j.permissions.push) return { ok: false, msg: 'Токен має доступ лише на читання. Потрібно: Contents — Read and write.' };
       return { ok: true };
-    } catch (e) { return { ok: false, msg: 'Немає зв’язку з GitHub' } }
+    } catch (e) { return { ok: false, msg: 'Не вдалося звернутися до GitHub (' + (e && e.message || 'мережа') + '). Перевірте інтернет або спробуйте пізніше.' } }
   }
   /* стиснення: до 1600 px, WebP (або JPEG, якщо браузер не вміє WebP), ~200 КБ */
   function loadImg(file) {
