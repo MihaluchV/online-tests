@@ -69,7 +69,7 @@ function statsPanel(S, K, ATT, RES, ROS, ctx) {
   const sorted = st.slice().sort((x, y) => y.r.pct - x.r.pct), third = Math.max(1, Math.floor(sorted.length / 3));
   const top = sorted.slice(0, third), bot = sorted.slice(-third);
   const meanF = (list, id) => list.reduce((s, x) => s + ((x.r.q[id] || {}).f || 0), 0) / list.length;
-  const qa = S.order.map((id, i) => {
+  const qa = S.order.map((id, i) => [id, i]).filter(([id]) => S.qs[id] && S.qs[id].t !== 'poll').map(([id, i]) => {
     const q = S.qs[id], c = { ok: 0, part: 0, bad: 0, none: 0, pend: 0 };
     const had = st.filter(x => x.r.q && x.r.q[id]);            // з вибіркою питання дістається не всім
     let sc = 0; had.forEach(x => { const rq = x.r.q[id]; c[rq.st]++; sc += rq.s || 0 });
@@ -137,7 +137,7 @@ function csvDownload(name, rows) {
 function studentsCsv(S, st, dur) {
   const head = ['Прізвище', "Ім'я", 'Клас', 'Спроба'].concat(S.order.map((_, i) => 'П' + (i + 1)), ['Бал', 'Макс', '%', 'Оцінка', 'Час, хв', 'Виходів', 'Поза тестом, с']);
   const rows = st.slice().sort((a, b) => byName(a.a, b.a)).map(x => [x.a.ln, x.a.fn, x.a.cls || S.clsName, x.n + (x.tries > 1 ? ' з ' + x.tries : '')]
-    .concat(S.order.map(id => x.r.q[id] ? csvNum(x.r.q[id].s || 0) : ''), [csvNum(x.r.sc), csvNum(x.r.mx), csvNum(x.r.pct), x.r.gr + (x.r.pend ? '*' : ''), csvNum(dur(x) / 60000),
+    .concat(S.order.map(id => S.qs[id] && S.qs[id].t === 'poll' ? ((x.a.ans || {})[id] ? QV.ansText(S.qs[id], x.a.ans[id].v) : '') : x.r.q[id] ? csvNum(x.r.q[id].s || 0) : ''), [csvNum(x.r.sc), csvNum(x.r.mx), csvNum(x.r.pct), x.r.gr + (x.r.pend ? '*' : ''), csvNum(dur(x) / 60000),
     Object.keys(x.a.fx || {}).length, Math.round(Object.values(x.a.fx || {}).reduce((s, f) => s + Math.max(0, f.b - f.a), 0) / 1000)]));
   return [head].concat(rows);
 }

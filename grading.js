@@ -337,7 +337,7 @@ var GR = (function () {
     opt = opt || {};
     var res = { sc: 0, mx: 0, q: {}, cnt: { ok: 0, part: 0, bad: 0, none: 0, pend: 0 } };
     (order || Object.keys(qs)).forEach(function (id) {
-      var q = qs[id]; if (!q) return;
+      var q = qs[id]; if (!q || q.t === 'poll') return;           // опитування не оцінюється
       var a = ans && ans[id], v = a && typeof a === 'object' && !Array.isArray(a) && 'v' in a ? a.v : a;
       var m = man && man[id] != null ? man[id] : null;
       var f = frac(q, keys && keys[id], v, m, opt.seed);

@@ -466,6 +466,7 @@
     const list = el('div', { class: 'review' });
     ord.forEach((id, i) => {
       const q = S.qs[id]; if (!q) return;
+      if (q.t === 'poll') { list.append(el('div', { class: 'rq' }, el('div', { class: 'qtop' }, el('span', { class: 'qno' }, 'Питання ', el('b', {}, String(i + 1))), el('span', { class: 'chip' }, '📊 Опитування')), mdEl(q.text, 'qtext'), el('div', { class: 'mu' }, 'Ваша відповідь: ', el('b', {}, QV.ansText(q, A0.ans && A0.ans[id] && A0.ans[id].v))))); return }
       const x = r.q[id] || { st: 'none' }, stt = x.st;
       const card = el('div', { class: 'rq st-' + stt }, el('div', { class: 'qtop' }, el('span', { class: 'qno' }, 'Питання ', el('b', {}, String(i + 1))), el('span', { class: 'chip st-' + stt }, ST_SYM[stt] + ' ' + ST_LBL[stt]), x.h ? el('span', { class: 'tag' }, '💡 з підказкою') : ''),
         mdEl(q.t === 'calc' ? GR.calcText(q, GR.calcVals(q, A0.seed)) : q.text, 'qtext'), q.img ? el('img', { src: q.img, class: 'qimg', alt: '' }) : '');
@@ -503,6 +504,7 @@
     if (n > 1) more.append(el('div', { class: 'row', style: { justifyContent: 'center', margin: '10px 0' } }, el('span', { class: 'mu small' }, 'Спроби:'),
       Array.from({ length: n }, (_, i) => el('button', { class: 'g small' + (i + 1 === n ? ' on' : ''), onclick: () => endedScreen(i + 1) }, String(i + 1)))));
     if (S.mode === 'train') { box.querySelector('h1').textContent = 'Тренування завершено'; return trainResult(n, res) }
+    if (st.poll) { box.querySelector('h1').textContent = 'Дякуємо за відповіді!'; wait.textContent = 'Ваші відповіді збережено.'; return }
     const whyNot = () => st.show === 'none' ? 'Відповіді надіслано вчителю.' :
       st.when === 'close' && S.closesAt ? 'Результати з’являться після закриття тесту: ' + fmtDT(S.closesAt) + '.' :
         st.when === 'pub' ? 'Результати з’являться, коли їх опублікує вчитель.' : 'Результати з’являться за мить…';
@@ -529,6 +531,7 @@
           const A0 = a.val() || {}, ans = A0.ans || {}, ord = GR.qset(S, A0.seed, A0.sk);
           ord.forEach((id, i) => {
             const q = S.qs[id]; if (!q) return;
+            if (q.t === 'poll') { list.append(el('div', { class: 'rq' }, el('div', { class: 'qtop' }, el('span', { class: 'qno' }, 'Питання ', el('b', {}, String(i + 1))), el('span', { class: 'chip' }, '📊 Опитування')), mdEl(q.text, 'qtext'), el('div', { class: 'mu' }, 'Ваша відповідь: ', el('b', {}, QV.ansText(q, ans[id] && ans[id].v))))); return }
             const stt = (f.q || {})[id] || 'none';
             const card = el('div', { class: 'rq st-' + stt }, el('div', { class: 'qtop' }, el('span', { class: 'qno' }, 'Питання ', el('b', {}, String(i + 1))), el('span', { class: 'chip st-' + stt }, ST_SYM[stt] + ' ' + ST_LBL[stt])),
               mdEl(q.t === 'calc' ? GR.calcText(q, GR.calcVals(q, A0.seed)) : q.text, 'qtext'), q.img ? el('img', { src: q.img, class: 'qimg', alt: '' }) : '');

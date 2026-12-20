@@ -194,6 +194,7 @@ const QV = (() => {
       case 'match': return q.left.map(l => (l.t || '?') + ' → ' + ((q.right.find(r => r.id === v[l.id]) || {}).t || '—')).join('; ');
       case 'order': return [].concat(v).map(id => (q.items.find(x => x.id === id) || {}).t || '?').join(' → ');
       case 'gaps': return (q.parts || []).filter(p => p.g).map((p, i) => (i + 1) + ') ' + (v[p.g] || '—')).join('; ');
+      case 'poll': return typeof POLL !== 'undefined' ? POLL.ansText(q, v) : JSON.stringify(v);
     }
     const x = typeof IX !== 'undefined' ? IX.ansText(q, v) : null;
     return x != null ? x : JSON.stringify(v);
@@ -210,6 +211,7 @@ const QV = (() => {
       case 'order': return [].concat(k.o || []).map(id => (q.items.find(x => x.id === id) || {}).t || '?').join(' → ');
       case 'gaps': return (q.parts || []).filter(p => p.g).map((p, i) => { const g = (k.g || {})[p.g] || {}; return (i + 1) + ') ' + (g.sel ? g.c : [].concat(g.a || []).join(' / ')) }).join('; ');
       case 'essay': return k.sample || '(оцінює вчитель)';
+      case 'poll': return '(опитування — без правильної відповіді)';
     }
     const x = typeof IX !== 'undefined' ? IX.keyText(q, k, seed) : null;
     return x || '';

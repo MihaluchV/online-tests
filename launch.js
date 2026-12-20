@@ -96,6 +96,8 @@ async function createSession(tid, D, cid, mode, S, W) {
   let per = null;
   if (D.per && D.per.cls === cid) { per = {}; for (const sk in D.per.map) { const l = [].concat(D.per.map[sk] || []).filter(id => order.indexOf(id) >= 0); if (l.length) per[sk] = l } set.pace = 'free' }
   if (mode === 'live') set.att = 1;
+  const pollOnly = order.length && order.every(id => qs[id].t === 'poll');     // лише опитування: без оцінки, журналу й Telegram
+  if (pollOnly) { set.poll = true; set.show = 'none'; set.tg = false } else delete set.poll;
   if (mode === 'train') { set.att = 10; set.tries = W.tries; set.pace = 'free'; set.instant = false; set.show = 'keys'; set.when = 'now'; set.tg = false; delete set.gap; delete set.keep; if (set.fx === 'lock' || set.fx === 'submit') set.fx = 'log' }
   if (mode === 'window') { set.att = W.att; set.keep = W.keep; set.tg = W.tg; if (W.gap > 0 && W.att > 1) set.gap = W.gap; else delete set.gap; set.pace = 'free'; set.instant = false; if (set.fx === 'lock') set.fx = 'warn' }
   const clsName = (TA.classes[cid] && TA.classes[cid].name) || '';
@@ -108,6 +110,7 @@ async function createSession(tid, D, cid, mode, S, W) {
   u['tests/codes/' + code] = { s: sid, o: TA.uid };
   u['tests/my/' + TA.uid + '/' + sid] = { title: D.title || 'Тест', topic: D.topic || '', cls: clsName, cid, mode, state: mode === 'live' ? 'lobby' : 'run', code, created: SV(), tid, n: GR.qset({ order, draw: X.draw }, 'n').length, opensAt: W ? W.opensAt : null, closesAt: W ? W.closesAt : null };
   if (mode === 'train') u['tests/my/' + TA.uid + '/' + sid].tries = W.tries;
+  if (set.poll) u['tests/my/' + TA.uid + '/' + sid].poll = true;
   await db.ref().update(u);
   return sid;
 }

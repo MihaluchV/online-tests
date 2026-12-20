@@ -71,7 +71,7 @@ function Player(root, o) {
     const pts = q.pts == null ? 1 : q.pts;
     qbox.append(el('div', { class: 'qtop' },
       el('span', { class: 'qno', 'aria-label': 'Питання ' + (st.i + 1) + ' з ' + N }, 'Питання ', el('b', {}, String(st.i + 1)), ' з ', el('b', {}, String(N))),
-      el('span', { class: 'pts mono' }, fmtNum(pts) + ' ' + (pts === 1 ? 'бал' : pts > 1 && pts < 5 && pts % 1 === 0 ? 'бали' : 'балів')),
+      q.t === 'poll' ? el('span', { class: 'pts' }, '📊 без оцінки') : el('span', { class: 'pts mono' }, fmtNum(pts) + ' ' + (pts === 1 ? 'бал' : pts > 1 && pts < 5 && pts % 1 === 0 ? 'бали' : 'балів')),
       limOf(id) ? qtimer : '',
       teacherPace || fwd ? '' : flagB));
     qbox.append(mdEl(q.t === 'calc' ? GR.calcText(q, GR.calcVals(q, o.seed)) : q.text, 'qtext'));
@@ -91,7 +91,7 @@ function Player(root, o) {
     qbox.append(el('div', { class: 'qctl' }, r.el));
     if (st.live[id] && !TR) qbox.append(el('div', { class: 'livefb st-' + st.live[id] }, ST_SYM[st.live[id]] + ' ' + ST_LBL[st.live[id]]));
     if (q.hq && !teacherPace) qbox.append(hintEl(id, q, ro));
-    if (TR) qbox.append(trainEl(id, q));
+    if (TR && q.t !== 'poll') qbox.append(trainEl(id, q));
     if (!teacherPace) qbox.append(el('div', { class: 'qnavd' },     // кнопки під питанням на широкому екрані (на телефоні — нижня панель)
       !fwd && st.i > 0 ? el('button', { type: 'button', class: 'g', onclick: () => go(st.i - 1) }, '← Назад') : el('span'),
       el('button', { type: 'button', onclick: () => st.i < N - 1 ? forward() : askSubmit() }, st.i < N - 1 ? 'Далі →' : 'Завершити')));

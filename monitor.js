@@ -28,7 +28,8 @@ async function monitorView(sid) {
   let tab = 'mon', statsKey = '';
   const statsBox = el('div', { style: { display: 'none' } });
   const tabsEl = el('div', { class: 'tabs', style: { margin: '4px 0 12px' } },
-    el('button', { class: 'on', onclick: e => setTab('mon', e.target) }, '📡 Моніторинг'), el('button', { onclick: e => setTab('stats', e.target) }, '📊 Статистика'));
+    el('button', { class: 'on', onclick: e => setTab('mon', e.target) }, '📡 Моніторинг'), (S.set || {}).poll ? '' : el('button', { onclick: e => setTab('stats', e.target) }, '📊 Статистика'),
+    S.order.some(id => S.qs[id] && S.qs[id].t === 'poll') ? el('button', { onclick: e => setTab('poll', e.target) }, '🗳 Опитування') : '');
   function setTab(t, b) {
     tab = t; [...tabsEl.children].forEach(x => x.classList.toggle('on', x === b));
     const mon = t === 'mon'; wrap.style.display = mon ? '' : 'none'; statsBox.style.display = mon ? 'none' : '';
@@ -248,6 +249,7 @@ async function monitorView(sid) {
           el('span', { class: 'stl ' + stl[0] }, stl[1])));
       S.order.forEach(id => {
         if (rw.my.indexOf(id) < 0) { tr.append(el('td', { class: 'c' }, el('span', { class: 'cell na', title: 'Це питання учневі не дісталося' }, '·'))); return }
+        if (S.qs[id].t === 'poll') { const has = (a.ans || {})[id]; tr.append(el('td', { class: 'c' }, el('span', { class: 'cell poll' + (has ? ' a' : ''), title: has ? 'Опитування: ' + QV.ansText(S.qs[id], has.v) : 'Опитування: ще немає відповіді' }, has ? (demo ? '•' : '📊') : '—'))); return }
         const st = r && r.q[id] ? r.q[id].st : ((a.ans || {})[id] ? 'pend' : 'none');
         tr.append(el('td', { class: 'c' }, el('span', { class: 'cell st-' + st + (id === curId ? ' cur' : ''), title: ST_LBL[st] }, demo && st !== 'none' ? '•' : ST_SYM[st])));
       });
@@ -266,6 +268,7 @@ async function monitorView(sid) {
     // підсумковий рядок: % правильних на кожне питання
     const fr = el('tr', {}, el('td', { class: 'sticky' }, '% правильних'));
     S.order.forEach(id => {
+      if (S.qs[id].t === 'poll') { const n = rows.filter(x => (x.a.ans || {})[id]).length; fr.append(el('td', { title: 'Опитування: відповіли ' + n }, n ? '📊 ' + n : '—')); return }
       const got = rows.filter(x => x.r && x.r.q[id] && x.r.q[id].st !== 'none');
       const ok = got.filter(x => x.r.q[id].st === 'ok').length, part = got.filter(x => x.r.q[id].st === 'part').length;
       fr.append(el('td', { title: got.length ? 'Відповіли ' + got.length + ': ✓' + ok + ' ½' + part : 'Ще ніхто не відповів' }, got.length ? Math.round((ok + part / 2) / got.length * 100) + '' : '—'));
@@ -276,6 +279,10 @@ async function monitorView(sid) {
     if (tab === 'stats') {
       const k = JSON.stringify(RES).length + '|' + JSON.stringify(MAN).length + '|' + Object.keys(ATT).map(u => Object.keys(ATT[u] || {}).map(n => (ATT[u][n] || {}).st).join()).join();
       if (k !== statsKey) { statsKey = k; const sc = scrollY; statsBox.textContent = ''; statsBox.append(statsPanel(S, K, ATT, RES, ROS, { sid, kf: KF, qStats: (id, i) => qStats(id, i, rowsData().rows), openDrawer })); scrollTo(0, sc) }
+    }
+    if (tab === 'poll') {
+      const k = 'P' + POLL.sig(S, ATT);
+      if (k !== statsKey) { statsKey = k; const sc = scrollY, full = document.fullscreenElement && statsBox.contains(document.fullscreenElement); if (!full) { statsBox.textContent = ''; statsBox.append(POLL.panel(S, ATT)); scrollTo(0, sc) } else { const nb = POLL.panel(S, ATT); const old = statsBox.querySelector('.pollpanel'); old.textContent = ''; [...nb.childNodes].forEach(x => old.append(x)) } }
     }
     if (open && !(drawer && drawer.contains(document.activeElement) && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName))) drawDrawer();
   }
@@ -327,6 +334,7 @@ async function monitorView(sid) {
   }
   function qStats(id, i, rows) {
     const q = S.qs[id];
+    if (q.t === 'poll') { modal('Питання ' + (i + 1) + ' · 📊 ' + POLL.KINDS[q.pk], el('div', {}, mdEl(q.text, 'qtext'), POLL.chart(q, POLL.collect(S, ATT, id), !demo && !namesHidden)), { cls: 'mid' }); return }
     const fixB = el('button', { class: 'g small', title: 'Змінити правильну відповідь у цьому запуску й перерахувати бали всіх учнів', onclick: () => { m.close(); KEYFIX.open({ sid, S, id, i, K, onSaved: keyFixed }) } }, '✎ Виправити ключ');
     const dist = distribution(id, rows, (uid, n) => { m.close(); setTimeout(() => openDrawer(uid, n), 0) });
     const hideB = el('button', { class: 'g small', title: 'Сховати імена учнів, щоб показати вікно класу на проекторі', onclick: () => { namesHidden = !namesHidden; dist.classList.toggle('hidenames', namesHidden); hideB.textContent = namesHidden ? '👁 Показати імена' : '👁 Сховати імена' } }, namesHidden ? '👁 Показати імена' : '👁 Сховати імена');
@@ -424,6 +432,7 @@ async function monitorView(sid) {
     S.order.forEach((id, i) => {
       if (GR.qset(S, a.seed, a.sk).indexOf(id) < 0) return;
       const q = S.qs[id], v = ((a.ans || {})[id] || {}).v, rq = r && r.q[id] || { st: 'none', s: 0 }, pts = q.pts == null ? 1 : q.pts;
+      if (q.t === 'poll') { body.append(el('div', { class: 'dq' }, el('div', { class: 'row' }, el('b', {}, 'П' + (i + 1)), el('span', { class: 'chip' }, '📊 Опитування')), mdEl(q.text, 'qtext'), el('div', {}, 'Відповідь: ', el('span', { class: 'ans' }, QV.ansText(q, v))))); return }
       const manV = ((MAN[uid] || {})[n] || {})[id];
       const inp = el('input', { type: 'number', min: 0, max: pts, step: '0.25', value: manV != null ? Math.round(manV * pts * 100) / 100 : '', placeholder: q.t === 'essay' ? 'бал' : fmtNum(rq.s), style: { width: '80px', minHeight: '34px', padding: '4px 8px' }, 'aria-label': 'Бал вручну' });
       inp.onchange = () => { const x = inp.value === '' ? null : Math.max(0, Math.min(pts, parseFloat(String(inp.value).replace(',', '.')) || 0)) / pts; T('man/' + sid + '/' + uid + '/' + n + '/' + id).set(x == null ? null : Math.round(x * 10000) / 10000) };

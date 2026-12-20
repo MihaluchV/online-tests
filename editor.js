@@ -83,7 +83,7 @@ function splitQ(q) {
 function problems(q) {
   const P = [];
   if (!String(q.text || '').trim() && q.t !== 'gaps' && q.t !== 'pool') P.push('немає тексту питання');
-  if (!(+q.pts > 0)) P.push('бали мають бути більше 0');
+  if (q.t !== 'poll' && !(+q.pts > 0)) P.push('бали мають бути більше 0');
   const filled = (q.opts || []).filter(o => (o.t || '').trim() || o.img);
   switch (q.t) {
     case 'one': case 'multi': case 'img':
@@ -299,6 +299,7 @@ async function editorView(tid) {
     typeEditor[q.t](q, body, chg, tid);
     // спільне
     if (q.t === 'pool') { form.append(probBox); showProb(); return }
+    if (q.t === 'poll') { form.append(el('p', { class: 'mu small' }, '📊 Опитування не оцінюється: балів не дає й на оцінку не впливає. Результати — у запуску, вкладка «📊 Опитування».'), probBox); showProb(); return }
     const ex = el('textarea', { rows: 2, placeholder: 'Необов’язково: пояснення, яке учень побачить разом із правильною відповіддю', oninput: () => { q.expl = ex.value; if (!q.expl) delete q.expl; chg() } });
     ex.value = q.expl || '';
     const lim = el('input', { type: 'number', min: '0', max: '3600', step: '5', value: q.lim || '', placeholder: 'без ліміту', style: { width: '120px' }, oninput: () => { const v = Math.max(0, Math.round(+lim.value || 0)); if (v) q.lim = v; else delete q.lim; chg() } });

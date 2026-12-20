@@ -487,3 +487,25 @@ table.mt { border-collapse: separate; border-spacing: 0; width: 100%; font-size:
 .trres { font-weight: 700; padding: 8px 12px; border-radius: var(--r); background: var(--none-bg) }
 .trres.st-ok { background: var(--ok-bg); color: var(--ok) } .trres.st-bad { background: var(--bad-bg); color: var(--bad) } .trres.st-part { background: var(--part-bg); color: #92400e }
 .trbox .expl { margin: 0 }
+
+/* ---------- етап 5.11: опитування ---------- */
+.pscale { display: flex; gap: 8px; flex-wrap: wrap }
+.pscale button { min-width: 52px; min-height: 52px; font: 700 18px/1 var(--font); background: var(--card); color: var(--ink); border: 1px solid var(--line) }
+.pscale.emo button { font-size: 28px; min-width: 60px; min-height: 60px }
+.pscale button.on { background: var(--pri); color: #fff; border-color: var(--pri); box-shadow: 0 0 0 3px var(--pri-t) }
+.pscale.emo button.on { background: var(--pri-t); color: inherit; transform: scale(1.12) }
+.pends { display: flex; justify-content: space-between; margin-top: 6px; max-width: 360px }
+.pyn .opt { font-weight: 700 }
+.pres { margin-top: 8px }
+.pbar { display: grid; grid-template-columns: minmax(48px, 240px) 1fr auto; gap: 10px; align-items: center; margin: 6px 0 }
+.pbar .pl { display: flex; gap: 6px; align-items: center; overflow: hidden } .pbar .pl img { width: 40px; height: 40px; object-fit: cover; border-radius: 6px }
+.pbar.sc { grid-template-columns: 48px 1fr auto } .pbar.sc .pl { font-size: 22px }
+.pbar .pt { height: 22px; background: var(--none-bg); border-radius: 6px; overflow: hidden } .pbar .pt i { display: block; height: 100%; background: linear-gradient(90deg, var(--pri), #14b8a6); border-radius: 6px; transition: width .4s }
+.pbar .pn { min-width: 90px; text-align: right }
+.pwho { margin: -2px 0 8px }
+.pavg { margin-top: 8px; font-size: 18px }
+.ptexts { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px }
+.ptext { padding: 12px 14px; border-radius: var(--r); background: var(--pri-t); border: 1px solid var(--line); white-space: pre-wrap }
+.cell.poll { background: var(--none-bg) } .cell.poll.a { background: var(--pri-t) }
+.pollpanel:fullscreen { background: var(--bg); padding: 28px; overflow: auto; font-size: 20px }
+.pollpanel:fullscreen .pq { font-size: 20px } .pollpanel:fullscreen .pbar .pt { height: 34px }

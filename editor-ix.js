@@ -33,7 +33,8 @@ const EX = (() => {
     area(q) { q.pic = ''; q.mode = 'show'; q.regs = []; q.k = { pen: 1 } },
     lbl(q) { q.pic = ''; q.zones = []; q.extra = [] },
     calc(q) { q.text = 'Швидкість автомобіля {v} км/год. Яку відстань (км) він проїде за {t} год?'; q.vars = [{ n: 'v', min: 40, max: 90, step: 5 }, { n: 't', min: 1, max: 4, step: 0.5 }]; q.unit = 'км'; q.k = { f: 'v*t', dp: 1, tol: 0, tp: 0, tol2: 0, f2: 0.5 } },
-    pool(q) { q.text = ''; q.n = 3; q.f = { cls: '', topic: '', diff: '', type: '' } }
+    pool(q) { q.text = ''; q.n = 3; q.f = { cls: '', topic: '', diff: '', type: '' } },
+    poll(q) { q.pts = 0; q.pk = 'scale'; q.sc = 'emo'; q.yl = 'yn'; q.text = 'Наскільки зрозумілою була сьогоднішня тема?'; q.lo = 'нічого не зрозумів(-ла)'; q.hi = 'усе зрозуміло'; q.opts = [0, 1, 2].map(() => ({ id: nid('o'), t: '' })) }
   };
   /* перевірка формули на багатьох наборах чисел: повертає {n, errs:[{msg, vals}], ex:{vals, r}} */
   function checkCalc(q) {
@@ -55,6 +56,13 @@ const EX = (() => {
 
   function split(q, pub, k) {
     switch (q.t) {
+      case 'poll': {
+        pub.pts = 0; pub.pk = q.pk || 'one';
+        if (pub.pk === 'one' || pub.pk === 'multi') pub.opts = (q.opts || []).filter(o => (o.t || '').trim() || o.img).map(o => { const x = { id: o.id }; if (o.t) x.t = o.t.trim(); if (o.img) x.img = o.img; return x });
+        if (pub.pk === 'yn') pub.yl = q.yl || 'yn';
+        if (pub.pk === 'scale') { pub.sc = q.sc || 'n5'; if (q.lo) pub.lo = q.lo; if (q.hi) pub.hi = q.hi }
+        delete k.ex; break;
+      }
       case 'cls': {
         const G = (q.groups || []).filter(g => (g.t || '').trim());
         const cards = (q.cards || []).filter(c => (c.t || '').trim() || c.img);
@@ -121,6 +129,7 @@ const EX = (() => {
 
   function problems(q, P) {
     switch (q.t) {
+      case 'poll': if ((q.pk === 'one' || q.pk === 'multi') && (q.opts || []).filter(o => (o.t || '').trim() || o.img).length < 2) P.push('потрібно щонайменше 2 варіанти'); break;
       case 'cls': {
         const G = (q.groups || []).filter(g => (g.t || '').trim()), cards = (q.cards || []).filter(c => (c.t || '').trim() || c.img);
         if (G.length < 2) P.push('потрібно щонайменше 2 групи з назвами');
@@ -563,3 +572,36 @@ function picEditor(q, kind, chg, tid) {
   drawBar(); redraw();
   return { el: root, redraw };
 }
+
+/* редактор «📊 Опитування / рефлексія» */
+typeEditor.poll = function (q, b, chg) {
+  q.pts = 0;
+  const draw = () => {
+    b.textContent = '';
+    b.append(el('legend', {}, '📊 Опитування (без правильної відповіді)'));
+    const kind = el('select', {}, Object.keys(POLL.KINDS).map(k => el('option', { value: k }, POLL.KINDS[k])));
+    kind.value = q.pk || 'one'; kind.onchange = () => { q.pk = kind.value; if ((q.pk === 'one' || q.pk === 'multi') && !(q.opts || []).length) q.opts = [0, 1, 2].map(() => ({ id: newId('o'), t: '' })); chg(); draw() };
+    b.append(el('label', {}, 'Вид', kind));
+    if (q.pk === 'one' || q.pk === 'multi' || !q.pk) {
+      q.opts = q.opts || [];
+      q.opts.forEach((o, i) => {
+        const t = el('input', { type: 'text', value: o.t || '', placeholder: 'Варіант ' + (i + 1), oninput: () => { o.t = t.value; chg() } });
+        b.append(el('div', { class: 'opted' }, el('span', { class: 'mono mu' }, String(i + 1)), t, el('button', { class: 'ib', title: 'Видалити', disabled: q.opts.length <= 2, onclick: () => { q.opts.splice(i, 1); chg(); draw() } }, '✕')));
+      });
+      b.append(el('button', { class: 'g small', disabled: q.opts.length >= 12, onclick: () => { q.opts.push({ id: newId('o'), t: '' }); chg(); draw() } }, '＋ Варіант'));
+    }
+    if (q.pk === 'yn') {
+      const yl = el('select', {}, el('option', { value: 'yn' }, 'Так / Ні'), el('option', { value: 'ynu' }, 'Так / Ні / Не знаю'), el('option', { value: 'za' }, 'За / Проти'), el('option', { value: 'zau' }, 'За / Проти / Утримуюсь'));
+      yl.value = q.yl || 'yn'; yl.onchange = () => { q.yl = yl.value; chg() };
+      b.append(el('label', {}, 'Варіанти', yl));
+    }
+    if (q.pk === 'scale') {
+      const sc = el('select', {}, el('option', { value: 'emo' }, 'Смайлики 😞 🙁 😐 🙂 😀'), el('option', { value: 'n5' }, 'Числа 1–5'), el('option', { value: 'n10' }, 'Числа 1–10'));
+      sc.value = q.sc || 'n5'; sc.onchange = () => { q.sc = sc.value; chg() };
+      const lo = el('input', { value: q.lo || '', placeholder: 'напр. «зовсім ні»', oninput: () => { q.lo = lo.value; chg() } }), hi = el('input', { value: q.hi || '', placeholder: 'напр. «повністю»', oninput: () => { q.hi = hi.value; chg() } });
+      b.append(el('label', {}, 'Шкала', sc), el('div', { class: 'grid2' }, el('label', {}, 'Підпис ліворуч (необов’язково)', lo), el('label', {}, 'Підпис праворуч (необов’язково)', hi)));
+    }
+    if (q.pk === 'text') b.append(el('p', { class: 'mu small' }, 'Учень пише коротку відповідь. Учитель бачить усі відповіді списком (імена можна сховати).'));
+  };
+  draw();
+};
