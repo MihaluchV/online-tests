@@ -474,7 +474,7 @@ async function previewModal(D0) {
   frame.style.cssText = 'margin:0 auto;border:1px solid var(--line);border-radius:12px;overflow:hidden;max-width:100%;transition:max-width .2s';
   const s = D.set || {};
   p = Player(frame, {
-    title: D.title, who: 'Перегляд', qs, order: s.shufQ === false ? mine : shuffled(mine, seed + '|Q'), seed, shuffleOpts: s.shufO !== false,
+    title: D.title, who: 'Перегляд', qs, order: s.shufQ === false ? mine : shuffled(mine, seed + '|Q'), seed, shuffleOpts: s.shufO !== false, back: s.back !== false || s.pace === 'teacher',
     deadline: () => 0, onAnswer() { },
     onSubmit() {
       p.finish();

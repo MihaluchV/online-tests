@@ -271,7 +271,7 @@
       const ans = {}; for (const id in (A.ans || {})) ans[id] = A.ans[id].v;
       const timers = {}, counts = {};
       player = Player(root, {
-        title: S.title, who: fullName(ME), qs: S.qs, order, seed: A.seed, answers: ans, flags: A.fl || [], pace: st.pace, curQ: S.cq || 0,
+        title: S.title, who: fullName(ME), qs: S.qs, order, seed: A.seed, answers: ans, flags: A.fl || [], pace: st.pace, curQ: S.cq || 0, back: st.back !== false, startAt: A.cur || 0,
         shuffleOpts: st.shufO !== false, now, deadline,
         onAnswer(id, v) {
           clearTimeout(timers[id]); if (!pendIds[id]) { pend++; pendIds[id] = 1 } setSave();

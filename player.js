@@ -7,6 +7,7 @@ function Player(root, o) {
   const order = o.order.slice();
   const N = order.length;
   const teacherPace = o.pace === 'teacher';
+  const fwd = !teacherPace && o.back === false;           // «лише вперед»: повертатися до попередніх питань не можна
   const answered = id => !GR.isEmpty(o.qs[id].t, st.ans[id]);
 
   /* ----- розмітка ----- */
@@ -21,16 +22,17 @@ function Player(root, o) {
   const qbox = el('section', { class: 'qcard', 'aria-live': 'polite' });
   const lockBox = el('div', { class: 'banner warn lockmsg', style: 'display:none' });
   const prevB = el('button', { type: 'button', class: 'g', onclick: () => go(st.i - 1) }, '← Назад');
-  const nextB = el('button', { type: 'button', onclick: () => st.i < N - 1 ? go(st.i + 1) : askSubmit() }, 'Далі →');
+  const nextB = el('button', { type: 'button', onclick: () => st.i < N - 1 ? forward() : askSubmit() }, 'Далі →');
   const gridB = el('button', { type: 'button', class: 'g gridb', 'aria-expanded': 'false', onclick: () => toggleGrid() }, '▦ ', el('span', { class: 'gnum' }, ''));
   const subB = el('button', { type: 'button', class: 'subb', onclick: () => askSubmit() }, 'Здати тест');
   const grid = el('nav', { class: 'qgrid', 'aria-label': 'Питання тесту' });
   const gridWrap = el('div', { class: 'qgridw' }, el('div', { class: 'qgh' }, el('b', {}, 'Питання'), el('span', { class: 'legend' },
     el('span', { class: 'lgi' }, el('i', { class: 'lg a' }), 'є відповідь'), el('span', { class: 'lgi' }, el('i', { class: 'lg n' }), 'немає'), el('span', { class: 'lgi' }, el('i', { class: 'lg f' }), 'повернутися'))), grid,
+    fwd ? el('div', { class: 'mu small fwdnote' }, '→ Лише вперед: до попередніх питань повернутися не можна.') : '',
     el('button', { type: 'button', class: 'subb wide', onclick: () => askSubmit() }, 'Здати тест'));
   const foot = el('footer', { class: 'pfoot' }, prevB, gridB, nextB);
   const main = el('div', { class: 'pmain' }, lockBox, qbox);
-  const wrap = el('div', { class: 'player' + (teacherPace ? ' tpace' : '') }, head, prog, el('div', { class: 'pbody' }, main, gridWrap), foot);
+  const wrap = el('div', { class: 'player' + (teacherPace ? ' tpace' : '') + (fwd ? ' fwd' : '') }, head, prog, el('div', { class: 'pbody' }, main, gridWrap), foot);
   root.textContent = ''; root.append(wrap);
 
   function toggleGrid(force) {
@@ -41,9 +43,9 @@ function Player(root, o) {
     grid.textContent = '';
     order.forEach((id, k) => {
       const b = el('button', {
-        type: 'button', class: 'qn' + (answered(id) ? ' a' : '') + (st.flags.has(id) ? ' f' : '') + (k === st.i ? ' cur' : '') + (st.live[id] ? ' l-' + st.live[id] : ''),
+        type: 'button', class: 'qn' + (fwd && k < st.i ? ' past' : '') + (answered(id) ? ' a' : '') + (st.flags.has(id) ? ' f' : '') + (k === st.i ? ' cur' : '') + (st.live[id] ? ' l-' + st.live[id] : ''),
         'aria-label': 'Питання ' + (k + 1) + (answered(id) ? ', є відповідь' : ', без відповіді') + (st.flags.has(id) ? ', позначено' : ''),
-        'aria-current': k === st.i ? 'step' : null, disabled: teacherPace && k !== st.i,
+        'aria-current': k === st.i ? 'step' : null, disabled: (teacherPace || fwd) && k !== st.i,
         onclick: () => { go(k); if (root.clientWidth < 900) toggleGrid(false) }
       }, String(k + 1));
       grid.append(b);
@@ -62,7 +64,7 @@ function Player(root, o) {
     qbox.append(el('div', { class: 'qtop' },
       el('span', { class: 'qno', 'aria-label': 'Питання ' + (st.i + 1) + ' з ' + N }, 'Питання ', el('b', {}, String(st.i + 1)), ' з ', el('b', {}, String(N))),
       el('span', { class: 'pts mono' }, fmtNum(pts) + ' ' + (pts === 1 ? 'бал' : pts > 1 && pts < 5 && pts % 1 === 0 ? 'бали' : 'балів')),
-      teacherPace ? '' : flagB));
+      teacherPace || fwd ? '' : flagB));
     qbox.append(mdEl(q.t === 'calc' ? GR.calcText(q, GR.calcVals(q, o.seed)) : q.text, 'qtext'));
     if (q.img) {
       const im = el('img', { src: q.img, alt: 'Зображення до питання', class: 'qimg', loading: 'eager', draggable: 'false' });
@@ -77,17 +79,34 @@ function Player(root, o) {
     st.rendered = r;
     qbox.append(el('div', { class: 'qctl' }, r.el));
     if (st.live[id]) qbox.append(el('div', { class: 'livefb st-' + st.live[id] }, ST_SYM[st.live[id]] + ' ' + ST_LBL[st.live[id]]));
+    if (!teacherPace) qbox.append(el('div', { class: 'qnavd' },     // кнопки під питанням на широкому екрані (на телефоні — нижня панель)
+      !fwd && st.i > 0 ? el('button', { type: 'button', class: 'g', onclick: () => go(st.i - 1) }, '← Назад') : el('span'),
+      el('button', { type: 'button', onclick: () => st.i < N - 1 ? forward() : askSubmit() }, st.i < N - 1 ? 'Далі →' : 'Завершити')));
     prevB.disabled = st.i === 0 || teacherPace;
     nextB.textContent = st.i < N - 1 ? 'Далі →' : 'Завершити';
     if (teacherPace) { nextB.style.display = 'none'; prevB.style.display = 'none' }
+    if (fwd) prevB.style.display = 'none';
     o.onNav && o.onNav(st.i, id);
   }
   function go(k) {
     if (teacherPace) return;
     if (k < 0 || k >= N) return;
+    if (fwd && (k < st.i || k > st.i + 1)) return;
     st.i = k; drawQ(); drawGrid();
     qbox.scrollIntoView({ block: 'start', behavior: 'smooth' });
     const h = qbox.querySelector('.qno'); if (h) { h.setAttribute('tabindex', '-1'); h.focus({ preventScroll: true }) }
+  }
+  /* перехід до наступного питання; у режимі «лише вперед» — з попередженням, якщо немає відповіді */
+  let asking = false;
+  async function forward() {
+    if (st.i >= N - 1 || asking) return;
+    if (fwd && !answered(order[st.i]) && !st.locked && !st.done && !o.ro) {
+      asking = true;
+      const ok = await ask('Перейти далі без відповіді?', 'Повернутися до цього питання вже не можна.', 'Далі');
+      asking = false;
+      if (!ok) return;
+    }
+    go(st.i + 1);
   }
   function zoom(src) {
     modal('Зображення', el('div', { class: 'zoomimg' }, el('img', { src, alt: 'Зображення до питання (збільшене)' })), { cls: 'wide' });
@@ -121,12 +140,13 @@ function Player(root, o) {
   const onKey = e => {
     if (e.target.closest && e.target.closest('input,textarea,select,[contenteditable]')) return;
     if (document.querySelector('.mback')) return;
-    if (e.key === 'ArrowRight' && st.i < N - 1) go(st.i + 1);
-    if (e.key === 'ArrowLeft' && st.i > 0) go(st.i - 1);
+    if (e.key === 'ArrowRight' && st.i < N - 1) forward();
+    if (e.key === 'ArrowLeft' && st.i > 0 && !fwd) go(st.i - 1);
   };
   addEventListener('keydown', onKey);
 
   if (teacherPace) st.i = Math.max(0, Math.min(N - 1, o.curQ || 0));
+  else if (o.startAt) st.i = Math.max(0, Math.min(N - 1, +o.startAt || 0));   // повернення на те саме питання після оновлення сторінки
   drawQ(); drawGrid();
 
   return {

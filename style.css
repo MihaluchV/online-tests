@@ -188,7 +188,7 @@ select.gap { padding-right: 26px }
 @container pl (max-width: 899px) {
   .pbody { grid-template-columns: 1fr; padding: 12px 10px 16px }
   .qgridw { display: none; position: fixed; left: 0; right: 0; bottom: calc(64px + var(--safe-b)); top: auto; z-index: 30; border-radius: var(--r-xl) var(--r-xl) 0 0; max-height: 60dvh; overflow: auto; box-shadow: var(--sh2) }
-  .player.gopen .qgridw { display: block } .pfoot { display: flex } .player.tpace .pfoot { display: none }
+  .player.gopen .qgridw { display: block } .pfoot { display: flex } .player.tpace .pfoot { display: none } .player .qnavd { display: none }
   .qcard { padding: 16px; border-radius: var(--r) } .qtext { font-size: 17px }
   .phead { padding: calc(8px + var(--safe-t)) 12px 8px } .save { display: none } .prog { padding: 6px 12px; top: calc(52px + var(--safe-t)) }
 }
@@ -205,7 +205,7 @@ select.gap { padding-right: 26px }
 @media (max-width: 899px) {
   .pbody { grid-template-columns: 1fr; padding: 12px 10px 16px }
   .qgridw { display: none; position: fixed; left: 0; right: 0; bottom: calc(64px + var(--safe-b)); top: auto; z-index: 30; border-radius: var(--r-xl) var(--r-xl) 0 0; max-height: 60dvh; overflow: auto; box-shadow: var(--sh2) }
-  .player.gopen .qgridw { display: block } .pfoot { display: flex } .player.tpace .pfoot { display: none }
+  .player.gopen .qgridw { display: block } .pfoot { display: flex } .player.tpace .pfoot { display: none } .player .qnavd { display: none }
   .qcard { padding: 16px; border-radius: var(--r) } .qtext { font-size: 17px }
   .phead { padding: calc(8px + var(--safe-t)) 12px 8px } .save { display: none } .prog { padding: 6px 12px; top: calc(52px + var(--safe-t)) }
 }
@@ -425,3 +425,8 @@ table.mt { border-collapse: separate; border-spacing: 0; width: 100%; font-size:
 .calcin { width: min(160px, 42vw) }
 .cmpt td, .cmpt th { text-align: center } .cmpt td:nth-child(2), .cmpt th:nth-child(2) { text-align: left; white-space: normal; min-width: 220px }
 .cmpt .hi { color: var(--ok); font-weight: 800 } .cmpt .lo { color: var(--bad); font-weight: 800 }
+/* етап 5: «лише вперед» */
+.player.fwd .qn:disabled { cursor: not-allowed } .player.fwd .qn.past { opacity: .45; text-decoration: line-through }
+.fwdnote { margin: 8px 0 }
+.qnavd { display: flex; justify-content: space-between; gap: 10px; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line) }
+.player.fwd .qgh .lgi:last-child { display: none }
