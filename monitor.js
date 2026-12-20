@@ -226,6 +226,7 @@ async function monitorView(sid) {
     let list = rows.filter(r => filt === 'all' || (filt === 'fx' && r.fxN) || (filt === 'notdone' && r.a.st !== 'done') || (filt === 'pend' && r.r && r.r.pend));
     const cmp = { name: byName, prog: (x, y) => y.nAns - x.nAns || byName(x, y), score: (x, y) => pctOf(y.r) - pctOf(x.r) || byName(x, y), fx: (x, y) => y.fxN - x.fxN || y.fxT - x.fxT || byName(x, y) }[sortBy];
     list.sort(cmp);
+    navUids = list.map(r => r.uid);
     // таблиця
     table.textContent = '';
     const hr = el('tr', {}, el('th', { class: 'sticky' }, 'Учень'));
@@ -275,7 +276,7 @@ async function monitorView(sid) {
   }
 
   /* розподіл відповідей на питання */
-  let namesHidden = false;
+  let namesHidden = false, navUids = [];
   function distribution(id, rows, goStu) {
     const q = S.qs[id], k = K[id] || {}, box = el('div', { class: 'dist' + (namesHidden ? ' hidenames' : '') });
     const had = rows.filter(r => !r.my || r.my.includes(id));
@@ -343,6 +344,12 @@ async function monitorView(sid) {
   let drawer = null;
   let openN = null;
   function openDrawer(uid, n) { open = uid; openN = n || null; if (!drawer) { drawer = el('aside', { class: 'drawer', role: 'dialog', 'aria-label': 'Деталі учня' }); document.body.append(drawer); TA.cleanup.push(() => drawer && drawer.remove()) } drawDrawer(); draw() }
+  function printCard() {
+    if (!drawer) return;
+    document.body.classList.add('prdrawer');
+    const off = () => { document.body.classList.remove('prdrawer'); removeEventListener('afterprint', off) };
+    addEventListener('afterprint', off); setTimeout(() => { window.print(); setTimeout(off, 1500) }, 50);
+  }
   function closeDrawer() { open = null; if (drawer) { drawer.remove(); drawer = null } draw() }
   const escK = e => { if (e.key === 'Escape' && drawer && !document.querySelector('.mback')) closeDrawer() };
   addEventListener('keydown', escK); TA.cleanup.push(() => removeEventListener('keydown', escK));
@@ -354,7 +361,12 @@ async function monitorView(sid) {
     const sc = drawer.querySelector('.dbody') ? drawer.querySelector('.dbody').scrollTop : 0;
     drawer.textContent = '';
     const body = el('div', { class: 'dbody' });
-    drawer.append(el('header', {}, el('h3', {}, fullName(a)), el('button', { class: 'ib', 'aria-label': 'Закрити', onclick: closeDrawer }, '✕')), body);
+    const pos = navUids.indexOf(uid), goN = d => { const u = navUids[pos + d]; if (u) { open = u; openN = null; drawDrawer(); draw() } };
+    drawer.append(el('header', {}, el('h3', {}, fullName(a)),
+      el('button', { class: 'ib', title: 'Попередній учень', 'aria-label': 'Попередній учень', disabled: pos <= 0, onclick: () => goN(-1) }, '‹'),
+      el('button', { class: 'ib', title: 'Наступний учень', 'aria-label': 'Наступний учень', disabled: pos < 0 || pos >= navUids.length - 1, onclick: () => goN(1) }, '›'),
+      el('button', { class: 'ib', title: 'Друк або збереження в PDF', 'aria-label': 'Друк', onclick: printCard }, '🖨'),
+      el('button', { class: 'ib', 'aria-label': 'Закрити', onclick: closeDrawer }, '✕')), body);
     const t0 = S.startAt && S.startAt > a.t0 ? S.startAt : a.t0, t1 = a.sub || now();
     const allN = Object.keys(ATT[uid] || {}).map(Number).filter(x => x > 0 && !ATT[uid][x].mv).sort((x, y) => x - y);
     if (allN.length > 1) body.append(el('div', { class: 'row', style: { marginBottom: '8px' } }, el('span', { class: 'mu small' }, 'Спроба:'),
@@ -380,13 +392,24 @@ async function monitorView(sid) {
     if (a.guest && S.cls) acts.append(el('button', { class: 'g small', onclick: async () => { const k = slug(a.fn + ' ' + a.ln); await db.ref('classes/' + TA.uid + '/' + S.cls + '/roster/' + k).set({ ln: a.ln, fn: a.fn }); toast(fullName(a) + ' додано до списку класу ' + S.clsName, 'ok') } }, '＋ До списку класу'));
     body.append(acts);
     if (lk) body.append(el('div', { class: 'banner err' }, a.lk ? '🔒 Тест заблоковано автоматично після ' + Object.keys(a.fx || {}).length + ' виходів.' : '🔒 Тест заблоковано вами.'));
-    // виходи
+    // стрічка часу: на якому питанні був учень + виходи зі сторінки
     const fx = fxList(a);
-    if (fx.length || a.fo) {
-      const span = Math.max(1, t1 - t0), tl = el('div', { class: 'tl', title: 'Зелене — на сторінці тесту, червоне — поза нею' });
-      fx.concat(a.fo ? [{ a: a.fo.a, b: now(), q: a.fo.q }] : []).forEach(x => tl.append(el('i', { style: { left: Math.max(0, (x.a - t0) / span * 100) + '%', width: Math.max(.4, (x.b - x.a) / span * 100) + '%' } })));
-      body.append(el('h3', { style: { marginTop: '14px' } }, 'Виходи зі сторінки: ' + fx.length + (a.fo ? ' (+ зараз)' : '') + ' · ' + fmtDur(fxTotal(a))), tl,
-        el('div', { class: 'mu small' }, fx.map(x => fmtHMS(x.a) + '–' + fmtHMS(x.b) + ' (' + fmtDur(x.b - x.a) + ', П' + x.q + ({ blur: ', інше вікно', fs: ', вихід із повного екрана' }[x.why] || '') + ')').join('; ') + (a.fo ? (fx.length ? '; ' : '') + 'зараз поза сторінкою з ' + fmtHMS(a.fo.a) : '')));
+    const myOrd = (() => { const m = GR.qset(S, a.seed); const ss = S.set || {}; return ss.pace === 'teacher' || ss.shufQ === false ? m : shuffled(m, a.seed + '|Q') })();
+    const canon = pos1 => { const qid = myOrd[pos1 - 1]; const k = S.order.indexOf(qid); return k < 0 ? pos1 : k + 1 };
+    const nv = Object.values(a.nv || {}).filter(x => x && x.a).sort((x, y) => x.a - y.a);
+    if (nv.length || fx.length || a.fo) {
+      const span = Math.max(1, t1 - t0), tl = el('div', { class: 'tl2', role: 'img', 'aria-label': 'Стрічка часу учня' });
+      nv.forEach((x, k) => {
+        const s0 = Math.max(t0, x.a), s1 = Math.min(t1, k + 1 < nv.length ? nv[k + 1].a : t1); if (s1 <= s0) return;
+        const c = canon(x.q);
+        tl.append(el('i', { class: 'seg', title: 'П' + c + ' · ' + fmtHMS(s0) + '–' + fmtHMS(s1) + ' (' + fmtDur(s1 - s0) + ')', style: { left: (s0 - t0) / span * 100 + '%', width: Math.max(.3, (s1 - s0) / span * 100) + '%', background: 'hsl(' + (c * 47 % 360) + ' 62% 58%)' } }, (s1 - s0) / span > .06 ? 'П' + c : ''));
+      });
+      fx.concat(a.fo ? [{ a: a.fo.a, b: now(), q: a.fo.q }] : []).forEach(x => tl.append(el('b', { class: 'out', title: 'Поза сторінкою ' + fmtHMS(x.a) + '–' + fmtHMS(x.b), style: { left: Math.max(0, (x.a - t0) / span * 100) + '%', width: Math.max(.4, (x.b - x.a) / span * 100) + '%' } })));
+      const mins = span / 60000, stepM = mins <= 12 ? 1 : mins <= 30 ? 5 : mins <= 90 ? 10 : 30, ticks = el('div', { class: 'tlt mono' });
+      for (let m = 0; m <= mins; m += stepM) ticks.append(el('span', { style: { left: (m * 60000 / span * 100) + '%' } }, m + ' хв'));
+      body.append(el('h3', { style: { marginTop: '14px' } }, 'Стрічка часу'), tl, ticks,
+        el('div', { class: 'mu small', style: { marginTop: '18px' } }, nv.length ? 'Кольором — на якому питанні був учень (наведіть, щоб побачити час). ' : '', fx.length || a.fo ? 'Червоне — поза сторінкою.' : ''));
+      if (fx.length || a.fo) body.append(el('div', { class: 'mu small' }, 'Виходи: ' + fx.length + (a.fo ? ' (+ зараз)' : '') + ' · ' + fmtDur(fxTotal(a)) + ' — ' + fx.map(x => fmtHMS(x.a) + '–' + fmtHMS(x.b) + ' (' + fmtDur(x.b - x.a) + ', П' + canon(x.q) + ({ blur: ', інше вікно', fs: ', вихід із повного екрана' }[x.why] || '') + ')').join('; ') + (a.fo ? (fx.length ? '; ' : '') + 'зараз поза сторінкою з ' + fmtHMS(a.fo.a) : '')));
     }
     // відповіді
     body.append(el('h3', { style: { marginTop: '14px' } }, 'Відповіді'));
@@ -397,7 +420,9 @@ async function monitorView(sid) {
       const inp = el('input', { type: 'number', min: 0, max: pts, step: '0.25', value: manV != null ? Math.round(manV * pts * 100) / 100 : '', placeholder: q.t === 'essay' ? 'бал' : fmtNum(rq.s), style: { width: '80px', minHeight: '34px', padding: '4px 8px' }, 'aria-label': 'Бал вручну' });
       inp.onchange = () => { const x = inp.value === '' ? null : Math.max(0, Math.min(pts, parseFloat(String(inp.value).replace(',', '.')) || 0)) / pts; T('man/' + sid + '/' + uid + '/' + n + '/' + id).set(x == null ? null : Math.round(x * 10000) / 10000) };
       body.append(el('div', { class: 'dq st-' + rq.st },
-        el('div', { class: 'row' }, el('b', {}, 'П' + (i + 1)), el('span', { class: 'chip st-' + rq.st }, ST_SYM[rq.st] + ' ' + ST_LBL[rq.st]), el('span', { class: 'grow mono small' }, fmtNum(rq.s) + ' / ' + fmtNum(pts)),
+        el('div', { class: 'row' }, el('b', {}, 'П' + (i + 1)), el('span', { class: 'chip st-' + rq.st }, ST_SYM[rq.st] + ' ' + ST_LBL[rq.st]), el('span', { class: 'grow mono small' }, fmtNum(rq.s) + ' / ' + fmtNum(pts),
+          (a.tq || {})[id] != null ? el('span', { class: 'mu', title: 'Час на питанні (без часу поза сторінкою)' }, ' · ⏱ ' + fmtDur((a.tq[id] || 0) * 1000) + (q.lim ? ' з ' + fmtDur(q.lim * 1000) : '')) : '',
+          ((a.ans || {})[id] || {}).c > 1 ? el('span', { class: 'mu', title: 'Скільки разів учень змінював відповідь' }, ' · змін: ' + a.ans[id].c) : ''),
           el('label', { class: 'small', style: { margin: 0, display: 'flex', gap: '6px', alignItems: 'center' }, title: 'Виставити бал вручну (порожньо — автоматично)' }, '✎', inp)),
         q.t === 'calc' ? mdEl(GR.calcText(q, GR.calcVals(q, a.seed)), 'qtext') : q.text ? mdEl(q.text.length > 400 ? q.text.slice(0, 400) + '…' : q.text, 'qtext') : el('div', { class: 'qtext' }, qTitle(q)),
         el('div', {}, 'Відповідь: ', el('span', { class: 'ans' }, QV.ansText(q, v))),

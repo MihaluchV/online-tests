@@ -2,13 +2,17 @@
    Не знає про Firebase: усе спілкування через колбеки opts. */
 function Player(root, o) {
   const st = {
-    i: 0, ans: Object.assign({}, o.answers || {}), flags: new Set(o.flags || []), locked: false, done: false, live: {}, rendered: null, curQ: o.curQ
+    i: 0, ans: Object.assign({}, o.answers || {}), flags: new Set(o.flags || []), locked: false, done: false, live: {}, rendered: null, curQ: o.curQ,
+    spent: Object.assign({}, o.spent || {}), sent: {}           // секунди на кожному питанні (лише поки сторінка видима)
   };
   const order = o.order.slice();
   const N = order.length;
   const teacherPace = o.pace === 'teacher';
   const fwd = !teacherPace && o.back === false;           // «лише вперед»: повертатися до попередніх питань не можна
   const answered = id => !GR.isEmpty(o.qs[id].t, st.ans[id]);
+  const limOf = id => !teacherPace && +((o.qs[id] || {}).lim) > 0 ? +o.qs[id].lim : 0;   // ліміт часу на питання, с
+  const expired = id => { const l = limOf(id); return l > 0 && (st.spent[id] || 0) >= l };
+  const reachable = k => k >= 0 && k < N && !expired(order[k]);
 
   /* ----- розмітка ----- */
   const timerEl = el('div', { class: 'timer', role: 'timer', 'aria-live': 'off' });
@@ -43,9 +47,9 @@ function Player(root, o) {
     grid.textContent = '';
     order.forEach((id, k) => {
       const b = el('button', {
-        type: 'button', class: 'qn' + (fwd && k < st.i ? ' past' : '') + (answered(id) ? ' a' : '') + (st.flags.has(id) ? ' f' : '') + (k === st.i ? ' cur' : '') + (st.live[id] ? ' l-' + st.live[id] : ''),
+        type: 'button', class: 'qn' + ((fwd && k < st.i) || (k !== st.i && expired(id)) ? ' past' : '') + (answered(id) ? ' a' : '') + (st.flags.has(id) ? ' f' : '') + (k === st.i ? ' cur' : '') + (st.live[id] ? ' l-' + st.live[id] : ''),
         'aria-label': 'Питання ' + (k + 1) + (answered(id) ? ', є відповідь' : ', без відповіді') + (st.flags.has(id) ? ', позначено' : ''),
-        'aria-current': k === st.i ? 'step' : null, disabled: (teacherPace || fwd) && k !== st.i,
+        'aria-current': k === st.i ? 'step' : null, disabled: ((teacherPace || fwd) && k !== st.i) || (k !== st.i && expired(id)),
         onclick: () => { go(k); if (root.clientWidth < 900) toggleGrid(false) }
       }, String(k + 1));
       grid.append(b);
@@ -64,6 +68,7 @@ function Player(root, o) {
     qbox.append(el('div', { class: 'qtop' },
       el('span', { class: 'qno', 'aria-label': 'Питання ' + (st.i + 1) + ' з ' + N }, 'Питання ', el('b', {}, String(st.i + 1)), ' з ', el('b', {}, String(N))),
       el('span', { class: 'pts mono' }, fmtNum(pts) + ' ' + (pts === 1 ? 'бал' : pts > 1 && pts < 5 && pts % 1 === 0 ? 'бали' : 'балів')),
+      limOf(id) ? qtimer : '',
       teacherPace || fwd ? '' : flagB));
     qbox.append(mdEl(q.t === 'calc' ? GR.calcText(q, GR.calcVals(q, o.seed)) : q.text, 'qtext'));
     if (q.img) {
@@ -71,7 +76,8 @@ function Player(root, o) {
       im.onclick = () => zoom(q.img);
       qbox.append(el('figure', { class: 'qfig' }, im, el('button', { type: 'button', class: 'g small zoomb', onclick: () => zoom(q.img) }, '🔍 Збільшити')));
     }
-    const ro = st.locked || st.done || o.ro;
+    if (expired(id)) qbox.append(el('div', { class: 'banner warn small' }, '⏱ Час на це питання вийшов — відповідь зафіксовано.'));
+    const ro = st.locked || st.done || o.ro || expired(id);
     const r = QV.render(q, {
       value: st.ans[id], seed: o.seed, shuffle: o.shuffleOpts !== false, ro, key: o.reveal && o.reveal[id] ? o.reveal[id] : null,
       onChange: v => { st.ans[id] = v; o.onAnswer && o.onAnswer(id, v); drawGrid() }
@@ -87,11 +93,14 @@ function Player(root, o) {
     if (teacherPace) { nextB.style.display = 'none'; prevB.style.display = 'none' }
     if (fwd) prevB.style.display = 'none';
     o.onNav && o.onNav(st.i, id);
+    if (st.prevId && st.prevId !== id) report(st.prevId, true);
+    st.prevId = id;
   }
   function go(k) {
     if (teacherPace) return;
     if (k < 0 || k >= N) return;
-    if (fwd && (k < st.i || k > st.i + 1)) return;
+    if (k !== st.i && expired(order[k])) return;
+    if (fwd && (k < st.i || order.slice(st.i + 1, k).some(x => !expired(x)))) return;
     st.i = k; drawQ(); drawGrid();
     qbox.scrollIntoView({ block: 'start', behavior: 'smooth' });
     const h = qbox.querySelector('.qno'); if (h) { h.setAttribute('tabindex', '-1'); h.focus({ preventScroll: true }) }
@@ -106,7 +115,8 @@ function Player(root, o) {
       asking = false;
       if (!ok) return;
     }
-    go(st.i + 1);
+    let k = st.i + 1; while (k < N - 1 && expired(order[k])) k++;
+    if (reachable(k)) go(k);
   }
   function zoom(src) {
     modal('Зображення', el('div', { class: 'zoomimg' }, el('img', { src, alt: 'Зображення до питання (збільшене)' })), { cls: 'wide' });
@@ -134,7 +144,35 @@ function Player(root, o) {
     if (left <= 60000 && left > 0 && warned < 2) { warned = 2; toast('Залишилася 1 хвилина!', 'warn') }
     if (left <= 0 && !st.done && !st.locked) o.onSubmit && o.onSubmit('time');
   }
-  tmr = setInterval(tick, 500); tick();
+  /* облік часу на питанні й ліміт часу на питання */
+  const qtimer = el('span', { class: 'qtimer mono', role: 'timer' });
+  let lastT = Date.now();
+  function report(id, force) {
+    const sec = Math.floor(st.spent[id] || 0);
+    if (o.onTime && (force || sec - (st.sent[id] || 0) >= 5) && sec !== st.sent[id]) { st.sent[id] = sec; o.onTime(id, sec) }
+  }
+  function track() {
+    const t = Date.now(), dt = Math.min(5, (t - lastT) / 1000); lastT = t;
+    if (st.done || o.ro) return;
+    const id = order[st.i]; if (!id) return;
+    if (document.visibilityState === 'visible' && !st.locked && !expired(id)) { const l0 = limOf(id); st.spent[id] = Math.min(l0 || 1e9, (st.spent[id] || 0) + dt) }
+    report(id, false);
+    const l = limOf(id);
+    if (l) {
+      const left = Math.max(0, l - (st.spent[id] || 0));
+      qtimer.textContent = '⏱ ' + fmtClock(left * 1000); qtimer.className = 'qtimer mono' + (left <= 10 ? ' crit' : left <= 30 ? ' low' : '');
+      if (left <= 0 && !st.expShown) {
+        st.expShown = id; report(id, true); drawQ(); drawGrid();
+        let k = st.i + 1; while (k < N && expired(order[k])) k++;
+        if (k < N) { toast('Час на питання ' + (st.i + 1) + ' вийшов — переходимо далі', 'warn'); setTimeout(() => { if (order[st.i] === id && !st.done) go(k) }, 1200) }
+        else toast('Час на останнє питання вийшов. Можна здавати тест.', 'warn');
+      }
+    }
+    if (st.expShown && st.expShown !== id) st.expShown = null;
+  }
+  const onVis = () => { lastT = Date.now(); if (document.visibilityState !== 'visible' && order[st.i]) report(order[st.i], true) };
+  document.addEventListener('visibilitychange', onVis);
+  tmr = setInterval(() => { tick(); track() }, 500); tick();
 
   /* клавіатура: ← → між питаннями (коли фокус не в полі вводу) */
   const onKey = e => {
@@ -147,22 +185,25 @@ function Player(root, o) {
 
   if (teacherPace) st.i = Math.max(0, Math.min(N - 1, o.curQ || 0));
   else if (o.startAt) st.i = Math.max(0, Math.min(N - 1, +o.startAt || 0));   // повернення на те саме питання після оновлення сторінки
+  if (!teacherPace && expired(order[st.i])) { let k = st.i; while (k < N - 1 && expired(order[k])) k++; st.i = k }
   drawQ(); drawGrid();
 
   return {
     setSaved(s) { saveEl.textContent = s === 'ok' ? '✓ Збережено' : s === 'wait' ? 'Зберігаю…' : s === 'off' ? '⚠ Немає зв’язку — відповіді збережуться пізніше' : ''; saveEl.className = 'save ' + (s || '') },
     setLocked(on, msg) {
+      on = !!on; if (on === st.locked && (msg || '') === lockBox.textContent) return;     // без змін — не перемальовувати (щоб не губити вибір картки чи фокус)
       st.locked = on; lockBox.style.display = on ? '' : 'none'; lockBox.textContent = msg || '';
       wrap.classList.toggle('locked', on); drawQ();
     },
     setCur(k) { if (k === st.i) return; st.i = Math.max(0, Math.min(N - 1, k)); drawQ(); drawGrid() },
-    setLive(map) { st.live = map || {}; drawQ(); drawGrid() },
-    setReveal(map) { o.reveal = map; drawQ() },
+    setLive(map) { map = map || {}; if (JSON.stringify(map) === JSON.stringify(st.live)) return; const id = order[st.i], cur = st.live[id] !== map[id]; st.live = map; if (cur) drawQ(); drawGrid() },
+    setReveal(map) { if (JSON.stringify(map || null) === JSON.stringify(o.reveal || null)) return; o.reveal = map; drawQ() },
     setAnswer(id, v) { st.ans[id] = v; if (order[st.i] === id && st.rendered) st.rendered.set(v); drawGrid() },
     answers: () => Object.assign({}, st.ans),
     cur: () => st.i,
-    finish() { st.done = true; clearInterval(tmr); removeEventListener('keydown', onKey) },
-    destroy() { clearInterval(tmr); removeEventListener('keydown', onKey); root.textContent = '' },
+    finish() { if (order[st.i]) report(order[st.i], true); st.done = true; clearInterval(tmr); removeEventListener('keydown', onKey); document.removeEventListener('visibilitychange', onVis) },
+    destroy() { clearInterval(tmr); removeEventListener('keydown', onKey); document.removeEventListener('visibilitychange', onVis); root.textContent = '' },
+    spent: () => Object.assign({}, st.spent),
     tick
   };
 }

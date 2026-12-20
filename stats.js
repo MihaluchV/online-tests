@@ -82,10 +82,12 @@ function statsPanel(S, K, ATT, RES, ROS, ctx) {
     if (c.pend) flags.push(['чекає перевірки: ' + c.pend, 'st-pend']);
     if (ctx.kf && ctx.kf[id]) flags.push(['ключ змінено', 'st-part']);
     else if (D != null && D < -0.05) flags.push(['перевірте ключ', 'st-pend']);
-    return { id, i, q, c, n: had.length, ok, avgS: had.length ? sc / had.length : 0, pts: q.pts == null ? 1 : q.pts, D, flags };
+    const ts = had.map(x => (x.a.tq || {})[id]).filter(t => t != null && t > 0);
+    const avgT = ts.length ? ts.reduce((s2, t) => s2 + t, 0) / ts.length : null;
+    return { id, i, q, c, n: had.length, ok, avgT, avgS: had.length ? sc / had.length : 0, pts: q.pts == null ? 1 : q.pts, D, flags };
   });
   const qt = el('table', { class: 'mt qa' });
-  qt.append(el('thead', {}, el('tr', {}, ['№', 'Питання', 'Правильних', 'Розподіл', 'Середній бал', 'Розрізнення', ''].map(t => el('th', { style: t === 'Питання' ? { textAlign: 'left' } : {} }, t)))));
+  qt.append(el('thead', {}, el('tr', {}, ['№', 'Питання', 'Правильних', 'Розподіл', 'Середній бал', 'Сер. час', 'Розрізнення', ''].map(t => el('th', { style: t === 'Питання' ? { textAlign: 'left' } : {} }, t)))));
   const tb = el('tbody');
   qa.slice().sort((a, b) => (a.ok == null ? 101 : a.ok) - (b.ok == null ? 101 : b.ok)).forEach(x => {
     const w = k => (x.n ? x.c[k] / x.n * 100 : 0) + '%';
@@ -96,6 +98,7 @@ function statsPanel(S, K, ATT, RES, ROS, ctx) {
       el('td', {}, el('div', { class: 'qstat', title: '✓' + x.c.ok + ' ½' + x.c.part + ' ✗' + x.c.bad + ' —' + (x.c.none + x.c.pend) },
         el('i', { style: { width: w('ok'), background: 'var(--ok)' } }), el('i', { style: { width: w('part'), background: 'var(--amb)' } }), el('i', { style: { width: w('bad'), background: 'var(--bad)' } }), el('i', { style: { width: w('pend'), background: 'var(--pend)' } }))),
       el('td', { class: 'mono' }, fmtNum(x.avgS) + ' / ' + fmtNum(x.pts)),
+      el('td', { class: 'mono', title: 'Середній час учнів на цьому питанні (без часу поза сторінкою)' + (x.q.lim ? '; ліміт ' + fmtDur(x.q.lim * 1000) : '') }, x.avgT == null ? '—' : fmtDur(x.avgT * 1000)),
       el('td', { class: 'mono', title: 'Наскільки краще відповіла сильніша третина класу за слабшу (від −1 до 1)' }, x.D == null ? '—' : fmtNum(Math.round(x.D * 100) / 100)),
       el('td', {}, x.flags.map(f => el('span', { class: 'chip ' + f[1], style: { marginRight: '4px' } }, f[0])))));
   });
@@ -138,8 +141,8 @@ function studentsCsv(S, st, dur) {
   return [head].concat(rows);
 }
 function questionsCsv(S, qa) {
-  return [['№', 'Тип', 'Питання', 'Правильних, %', 'Правильно', 'Частково', 'Неправильно', 'Без відповіді', 'Середній бал', 'Макс', 'Розрізнення', 'Позначки']]
-    .concat(qa.map(x => ['П' + (x.i + 1), QTYPES[x.q.t].n, qTitle(x.q).slice(0, 300), x.ok == null ? '' : Math.round(x.ok), x.c.ok, x.c.part, x.c.bad, x.c.none + x.c.pend, csvNum(x.avgS), csvNum(x.pts), x.D == null ? '' : csvNum(x.D), x.flags.map(f => f[0]).join(', ')]));
+  return [['№', 'Тип', 'Питання', 'Правильних, %', 'Правильно', 'Частково', 'Неправильно', 'Без відповіді', 'Середній бал', 'Макс', 'Сер. час, с', 'Розрізнення', 'Позначки']]
+    .concat(qa.map(x => ['П' + (x.i + 1), QTYPES[x.q.t].n, qTitle(x.q).slice(0, 300), x.ok == null ? '' : Math.round(x.ok), x.c.ok, x.c.part, x.c.bad, x.c.none + x.c.pend, csvNum(x.avgS), csvNum(x.pts), x.avgT == null ? '' : Math.round(x.avgT), x.D == null ? '' : csvNum(x.D), x.flags.map(f => f[0]).join(', ')]));
 }
 
 /* ---------- порівняння запусків одного тесту в різних класах ---------- */

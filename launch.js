@@ -18,12 +18,14 @@ async function launchDialog(tid) {
   const attSel = el('select', {}, [1, 2, 3, 4, 5].map(n => el('option', { value: n }, String(n))), el('option', { value: 10 }, 'без обмеження'));
   const keepSel = el('select', {}, el('option', { value: 'best' }, 'найкраща'), el('option', { value: 'last' }, 'остання'), el('option', { value: 'avg' }, 'середня'));
   const tg = el('input', { type: 'checkbox', checked: true });
+  const gapI = el('input', { type: 'number', min: '0', max: '1440', value: '0', style: { width: '110px' } });
+  const gapRow = el('label', { title: 'Скільки хвилин учень має зачекати після здачі, перш ніж почати наступну спробу' }, 'Пауза між спробами, хв (0 — без паузи)', gapI);
   const keepRow = el('label', {}, 'Що йде в журнал', keepSel);
-  attSel.onchange = () => { keepRow.style.display = +attSel.value > 1 ? '' : 'none' }; keepRow.style.display = 'none';
+  attSel.onchange = () => { keepRow.style.display = gapRow.style.display = +attSel.value > 1 ? '' : 'none' }; keepRow.style.display = gapRow.style.display = 'none';
   const winBox = el('div', { class: 'fieldset', style: { display: 'none' } }, el('legend', {}, 'Вікно часу'),
     el('div', { class: 'grid2' }, el('label', {}, 'Відкрити', opens), el('label', {}, 'Закрити', closes)),
     el('label', { class: 'chk' }, noClose, 'Без кінцевої дати (закрию вручну)'),
-    el('div', { class: 'grid2' }, el('label', {}, 'Кількість спроб', attSel), keepRow),
+    el('div', { class: 'grid2' }, el('label', {}, 'Кількість спроб', attSel), keepRow), gapRow,
     el('label', { class: 'chk' }, tg, 'Сповіщення в Telegram про кожного, хто здав'),
     el('p', { class: 'mu small' }, 'Ліміт часу з налаштувань діє на кожну спробу. Оцінює Apps Script, тож кабінет може бути закритим.'));
   mode.onchange = () => { winBox.style.display = mode.value === 'window' ? '' : 'none' };
@@ -51,7 +53,7 @@ async function launchDialog(tid) {
       if (miss.length && !(await ask('Зображення ще публікуються', el('p', {}, miss.length + ' зображень ще недоступні на сайті (GitHub Pages оновлюється 1–2 хв). Учні можуть їх не побачити. Запустити все одно?'), 'Запустити'))) { go.disabled = false; go.textContent = '▶ Створити запуск'; return }
       let W = null;
       if (mode.value === 'window') {
-        W = { opensAt: fromLocalInput(opens.value) || Date.now(), closesAt: noClose.checked ? 0 : fromLocalInput(closes.value), att: +attSel.value, keep: keepSel.value, tg: tg.checked };
+        W = { opensAt: fromLocalInput(opens.value) || Date.now(), closesAt: noClose.checked ? 0 : fromLocalInput(closes.value), att: +attSel.value, keep: keepSel.value, tg: tg.checked, gap: Math.max(0, Math.round(+gapI.value || 0)) * 60000 };
         if (W.closesAt && W.closesAt <= Math.max(W.opensAt, Date.now())) { err.textContent = 'Дата закриття має бути пізніше за відкриття й за поточний час'; go.disabled = false; go.textContent = '▶ Створити запуск'; return }
         if (!SCRIPT_URL) { err.textContent = 'Для «Вікна часу» потрібна адреса Apps Script у config.js'; go.disabled = false; go.textContent = '▶ Створити запуск'; return }
       }
@@ -71,7 +73,7 @@ async function createSession(tid, D, cid, mode, S, W) {
   order.forEach(id => { const { pub, key } = splitQ(X.qs[id]); qs[id] = pub; keys[id] = key });
   const set = Object.assign({}, S); if (X.draw.length) set.pace = 'free'; if (set.pace === 'teacher') set.shufQ = false;
   if (mode === 'live') set.att = 1;
-  if (mode === 'window') { set.att = W.att; set.keep = W.keep; set.tg = W.tg; set.pace = 'free'; set.instant = false; if (set.fx === 'lock') set.fx = 'warn' }
+  if (mode === 'window') { set.att = W.att; set.keep = W.keep; set.tg = W.tg; if (W.gap > 0 && W.att > 1) set.gap = W.gap; else delete set.gap; set.pace = 'free'; set.instant = false; if (set.fx === 'lock') set.fx = 'warn' }
   const clsName = (TA.classes[cid] && TA.classes[cid].name) || '';
   const u = {};
   u['tests/sessions/' + sid] = { o: TA.uid, tid, code, title: D.title || 'Тест', topic: D.topic || '', cls: cid, clsName, mode, state: mode === 'window' ? 'run' : 'lobby', set, qs, order, draw: X.draw.length ? X.draw : null, created: SV(), endAt: 0, cq: 0 };

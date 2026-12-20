@@ -46,6 +46,7 @@ function splitQ(q) {
   const pub = { id: q.id, t: q.t, text: q.text || '', pts: q.pts == null ? 1 : +q.pts };
   if (q.img) pub.img = q.img;
   if (q.partial != null) pub.partial = q.partial;
+  if (+q.lim > 0) pub.lim = Math.round(+q.lim);
   const k = Object.assign({}, q.k || {});
   if (q.expl) k.ex = q.expl;
   switch (q.t) {
@@ -291,7 +292,10 @@ async function editorView(tid) {
     if (q.t === 'pool') { form.append(probBox); showProb(); return }
     const ex = el('textarea', { rows: 2, placeholder: 'Необов’язково: пояснення, яке учень побачить разом із правильною відповіддю', oninput: () => { q.expl = ex.value; if (!q.expl) delete q.expl; chg() } });
     ex.value = q.expl || '';
-    form.append(el('div', { class: 'grid2' }, el('label', {}, 'Бали', pts), el('label', {}, 'Часткові бали', partial)), el('label', {}, 'Пояснення', ex), probBox);
+    const lim = el('input', { type: 'number', min: '0', max: '3600', step: '5', value: q.lim || '', placeholder: 'без ліміту', style: { width: '120px' }, oninput: () => { const v = Math.max(0, Math.round(+lim.value || 0)); if (v) q.lim = v; else delete q.lim; chg() } });
+    form.append(el('div', { class: 'grid2' }, el('label', {}, 'Бали', pts), el('label', {}, 'Часткові бали', partial)),
+      el('label', { title: 'Коли час вийде, відповідь зафіксується, і тест перейде до наступного питання. У темпі «за вчителем» не діє.' }, 'Ліміт часу на це питання, с (необов’язково)', lim),
+      el('label', {}, 'Пояснення', ex), probBox);
     showProb();
   }
 

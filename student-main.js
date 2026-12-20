@@ -129,7 +129,7 @@
     if (S.mode === 'window') {
       if (S.opensAt && now() < S.opensAt) return waitOpen();
       if (S.closesAt && now() >= S.closesAt) return endedScreen(last, 'closed');
-      if (!(await windowIntro(last))) return endedScreen(last);
+      if (!(await windowIntro(last, last && all[last] ? all[last].sub : 0))) return endedScreen(last);
       try {
         await T('att/' + SID + '/' + UID + '/' + N).set({ sk: SK, ln: ME.ln, fn: ME.fn, cls: ME.cls || '', guest: !!ME.guest, note: ME.note || '', n: N, seed: uid8(), st: 'run', dev: DEV.label, t0: SV(), hb: SV() });
       } catch (e) { console.warn('attempt create', e); return fail('Не вдалося почати спробу: ' + (String(e).includes('PERMISSION') ? 'тест зараз закрито або спроби вичерпано' : AE(e)), attemptFlow) }
@@ -156,13 +156,22 @@
     subs.push(() => clearInterval(t));
   }
   /* «Вікно часу»: правила й кнопка «Почати» */
-  function windowIntro(last) {
+  /* пауза між спробами: коли можна почати наступну (0 — уже можна) */
+  const gapUntil = (n, sub) => { const g = +((S.set || {}).gap || 0); return g > 0 && sub && !(CTL.allow || {})[n + 1] ? sub + g : 0 };
+  function gapButton(btn, until, label) {
+    if (!until || until <= now()) return btn;
+    btn.disabled = true;
+    const upd = () => { const ms = until - now(); if (ms <= 0) { btn.disabled = false; btn.textContent = label; clearInterval(t); return } btn.textContent = '⏳ ' + label.replace(/^[^\s]+\s/, '') + ' — через ' + fmtClock(ms) };
+    const t = setInterval(upd, 1000); subs.push(() => clearInterval(t)); upd();
+    return btn;
+  }
+  function windowIntro(last, lastSub) {
     return new Promise(res => {
       const st = S.set || {}, att = st.att || 1;
       const rules = [
         'Питань: ' + GR.qset(S, 'n').length + (st.limit ? ' · на спробу: ' + Math.round(st.limit / 60) + ' хв (таймер іде, навіть якщо закрити сторінку)' : ' · без обмеження часу'),
         S.closesAt ? 'Тест відкритий до ' + fmtDT(S.closesAt) + '.' : '',
-        'Спроб: ' + (att >= 10 ? 'без обмеження' : att) + (last ? ' · використано: ' + last : '') + (att > 1 ? ' · у журнал іде ' + ({ best: 'найкраща', last: 'остання', avg: 'середня' })[st.keep || 'best'] : ''),
+        'Спроб: ' + (att >= 10 ? 'без обмеження' : att) + (last ? ' · використано: ' + last : '') + (att > 1 ? ' · у журнал іде ' + ({ best: 'найкраща', last: 'остання', avg: 'середня' })[st.keep || 'best'] : '') + (att > 1 && st.gap ? ' · пауза між спробами: ' + Math.round(st.gap / 60000) + ' хв' : ''),
         st.back === false ? 'Повертатися до попередніх питань не можна.' : 'Між питаннями можна переходити вільно.',
         st.fx && st.fx !== 'off' ? 'Виходи зі сторінки тесту (інша вкладка, застосунок, вікно) фіксуються, і вчитель їх бачить.' : '',
         st.fx === 'submit' ? 'Після ' + (st.fxN || 3) + ' виходів тест здається автоматично.' : '',
@@ -171,7 +180,7 @@
       shell(iabBanner(), el('div', { class: 'card' },
         el('div', { class: 'eyebrow' }, (ME.cls || S.clsName || '') + ' · ' + fullName(ME)), el('h1', {}, S.title), S.topic ? el('p', { class: 'mu' }, S.topic) : '',
         st.desc ? mdEl(st.desc) : '', el('ul', { class: 'rules' }, rules.map(r => el('li', {}, r))),
-        el('button', { class: 'wide ok', onclick: e => { e.target.disabled = true; res(true) } }, last ? '▶ Почати спробу ' + (last + 1) : '▶ Почати тест'),
+        gapButton(el('button', { class: 'wide ok', onclick: e => { e.target.disabled = true; res(true) } }, last ? '▶ Почати спробу ' + (last + 1) : '▶ Почати тест'), last ? gapUntil(last, lastSub) : 0, last ? '▶ Почати спробу ' + (last + 1) : '▶ Почати тест'),
         last ? el('button', { class: 'g wide', onclick: () => res(false) }, 'Переглянути результат попередньої спроби') : '',
         el('button', { class: 'g small', onclick: async () => { if (await ask('Вийти?', 'Ви зможете повернутися за тим самим кодом.', 'Вийти')) { offAll(); location.href = location.pathname } } }, 'Це не я / вийти')));
     });
@@ -270,8 +279,10 @@
       const root = el('div', { class: 'proot' }); $app.append(root);
       const ans = {}; for (const id in (A.ans || {})) ans[id] = A.ans[id].v;
       const timers = {}, counts = {};
+      let nvN = Object.keys(A.nv || {}).length, lastNv = null;
       player = Player(root, {
-        title: S.title, who: fullName(ME), qs: S.qs, order, seed: A.seed, answers: ans, flags: A.fl || [], pace: st.pace, curQ: S.cq || 0, back: st.back !== false, startAt: A.cur || 0,
+        title: S.title, who: fullName(ME), qs: S.qs, order, seed: A.seed, answers: ans, flags: A.fl || [], pace: st.pace, curQ: S.cq || 0, back: st.back !== false, startAt: A.cur || 0, spent: A.tq || {},
+        onTime(id, sec) { aRef.child('tq/' + id).set(sec).catch(() => { }) },
         shuffleOpts: st.shufO !== false, now, deadline,
         onAnswer(id, v) {
           clearTimeout(timers[id]); if (!pendIds[id]) { pend++; pendIds[id] = 1 } setSave();
@@ -282,7 +293,7 @@
             aRef.child('ans/' + id).set(val).then(() => { pend = Math.max(0, pend - 1); setSave() }, e => { pend = Math.max(0, pend - 1); setSave(); if (String(e).includes('PERMISSION')) toast('Відповідь не прийнято: час вийшов або тест закрито', 'err') });
           }, typeof v === 'string' ? 700 : 150);
         },
-        onNav(i) { aRef.child('cur').set(i).catch(() => { }) },
+        onNav(i) { aRef.child('cur').set(i).catch(() => { }); if (nvN++ < 400 && lastNv !== i) { lastNv = i; aRef.child('nv').push({ q: i + 1, a: SV() }).catch(() => { }) } },
         onFlag(list) { aRef.child('fl').set(list.length ? list : null).catch(() => { }) },
         onSubmit: why => finish(why)
       });
@@ -356,7 +367,12 @@
     // ще одна спроба у «Вікні часу»
     if (S.mode === 'window' && !closed && (!S.closesAt || now() < S.closesAt)) {
       const allowed = (st.att || 1) + Object.keys(CTL.allow || {}).length;
-      if (n < allowed) more.append(el('button', { class: 'wide', onclick: e => { e.target.disabled = true; attemptFlow() } }, '↻ Почати спробу ' + (n + 1) + (st.att >= 10 ? '' : ' з ' + allowed)));
+      if (n < allowed) {
+        const lbl = '↻ Почати спробу ' + (n + 1) + (st.att >= 10 ? '' : ' з ' + allowed);
+        const b = el('button', { class: 'wide', onclick: e => { e.target.disabled = true; attemptFlow() } }, lbl);
+        more.append(b);
+        if (st.gap) T('att/' + SID + '/' + UID + '/' + n + '/sub').once('value').then(s => gapButton(b, gapUntil(n, s.val()), lbl)).catch(() => { });
+      }
     }
     if (n > 1) more.append(el('div', { class: 'row', style: { justifyContent: 'center', margin: '10px 0' } }, el('span', { class: 'mu small' }, 'Спроби:'),
       Array.from({ length: n }, (_, i) => el('button', { class: 'g small' + (i + 1 === n ? ' on' : ''), onclick: () => endedScreen(i + 1) }, String(i + 1)))));

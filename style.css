@@ -437,3 +437,17 @@ table.mt { border-collapse: separate; border-spacing: 0; width: 100%; font-size:
 .nmchip.st-ok { background: var(--ok-bg); border-color: transparent } .nmchip.st-bad { background: var(--bad-bg); border-color: transparent } .nmchip.st-part { background: var(--part-bg); border-color: transparent }
 .nmwrap { display: inline-flex; align-items: center; gap: 2px }
 .dist.hidenames .nmlist { display: none }
+/* етап 5.4: стрічка часу, ліміт на питання, друк картки */
+.tl2 { position: relative; height: 28px; border-radius: 6px; background: var(--none-bg); overflow: hidden; margin-top: 6px }
+.tl2 .seg { position: absolute; top: 0; bottom: 0; color: #fff; font: 700 11px/28px var(--mono); text-align: center; overflow: hidden; white-space: nowrap; border-right: 1px solid rgba(255, 255, 255, .6) }
+.tl2 .out { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(45deg, rgba(220, 38, 38, .85) 0 4px, rgba(220, 38, 38, .55) 4px 8px); z-index: 2 }
+.tlt { position: relative; height: 14px; font-size: 10px; color: var(--ink3) } .tlt span { position: absolute; transform: translateX(-50%); white-space: nowrap } .tlt span:first-child { transform: none }
+.qtimer { margin-left: auto; font-weight: 800; padding: 2px 10px; border-radius: 99px; background: var(--none-bg); font-size: 14px } .qtimer.low { background: var(--part-bg); color: #92400E } .qtimer.crit { background: var(--bad-bg); color: var(--bad) }
+@media print {
+  body.prdrawer > *:not(.drawer) { display: none !important }
+  body.prdrawer .drawer { position: static !important; width: auto !important; max-width: none !important; height: auto !important; box-shadow: none !important; border: 0 !important; overflow: visible !important }
+  body.prdrawer .drawer header .ib, body.prdrawer .drawer .dbody > .row, body.prdrawer .drawer input { display: none !important }
+  body.prdrawer .drawer .dbody { overflow: visible !important; height: auto !important }
+  body.prdrawer .dq { break-inside: avoid }
+}
+@media print { body.prdrawer .dq label { display: none !important } body.prdrawer .drawer * { -webkit-print-color-adjust: exact; print-color-adjust: exact } }
