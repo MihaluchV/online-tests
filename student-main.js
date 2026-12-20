@@ -4,7 +4,7 @@
   const qs = new URLSearchParams(location.search);
   let UID = null, SID = null, S = null, SK = null, ME = null, N = null, A = null, CTL = {}, FB = null, player = null, fw = null;
   const subs = [];                                   // активні підписки Firebase, щоб зняти при виході
-  const on = (ref, ev, fn) => { ref.on(ev, fn, e => console.warn(e)); subs.push(() => ref.off(ev, fn)) };
+  const on = (ref, ev, fn, err) => { ref.on(ev, fn, e => { console.warn(e); err && err(e) }); subs.push(() => ref.off(ev, fn)) };
   const offAll = () => { subs.splice(0).forEach(f => f()) };
   const lsGet = k => { try { return JSON.parse(localStorage.getItem(k)) } catch (e) { return null } };
   const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)) } catch (e) { } };
@@ -126,6 +126,15 @@
     const allowed = (S.set && S.set.att || 1) + Object.keys(CTL.allow || {}).length;
     if (last && last >= allowed) return endedScreen(last);
     N = last + 1;
+    if (S.mode === 'window') {
+      if (S.opensAt && now() < S.opensAt) return waitOpen();
+      if (S.closesAt && now() >= S.closesAt) return endedScreen(last, 'closed');
+      if (!(await windowIntro(last))) return endedScreen(last);
+      try {
+        await T('att/' + SID + '/' + UID + '/' + N).set({ sk: SK, ln: ME.ln, fn: ME.fn, cls: ME.cls || '', guest: !!ME.guest, note: ME.note || '', n: N, seed: uid8(), st: 'run', dev: DEV.label, t0: SV(), hb: SV() });
+      } catch (e) { return fail('Не вдалося почати спробу: ' + (String(e).includes('PERMISSION') ? 'тест зараз закрито або спроби вичерпано' : AE(e)), attemptFlow) }
+      return run();
+    }
     if (last) {   // уже була завершена спроба, вчитель дозволив ще одну
       const ok = await new Promise(r => shell(el('div', { class: 'card center' }, el('h1', {}, 'Нова спроба'), el('p', {}, 'Учитель дозволив вам ще одну спробу (' + N + ').'),
         el('button', { onclick: () => r(true) }, 'Почати спробу ' + N), el('button', { class: 'g', onclick: () => r(false) }, 'Переглянути попередню'))));
@@ -135,6 +144,37 @@
       await T('att/' + SID + '/' + UID + '/' + N).set({ sk: SK, ln: ME.ln, fn: ME.fn, cls: ME.cls || '', guest: !!ME.guest, note: ME.note || '', n: N, seed: uid8(), st: 'wait', dev: DEV.label, t0: SV(), hb: SV() });
     } catch (e) { return fail('Не вдалося почати спробу: ' + AE(e), attemptFlow) }
     run();
+  }
+
+  /* «Вікно часу»: тест ще не відкрився */
+  function waitOpen() {
+    const left = el('b', { class: 'mono' });
+    shell(el('div', { class: 'card center' }, el('div', { class: 'eyebrow' }, S.clsName || ''), el('h1', {}, S.title),
+      el('p', {}, 'Тест відкриється ', el('b', {}, fmtDT(S.opensAt)), '.'), el('div', { class: 'lobby', style: { justifyContent: 'center' } }, el('div', { class: 'pulse' }), 'Залишилося: ', left),
+      el('p', { class: 'mu small' }, 'Сторінку можна не оновлювати: тест почнеться сам, щойно відкриється.')));
+    const t = setInterval(() => { const ms = S.opensAt - now(); if (ms <= 0) { clearInterval(t); attemptFlow() } else left.textContent = fmtClock(ms) }, 500);
+    subs.push(() => clearInterval(t));
+  }
+  /* «Вікно часу»: правила й кнопка «Почати» */
+  function windowIntro(last) {
+    return new Promise(res => {
+      const st = S.set || {}, att = st.att || 1;
+      const rules = [
+        'Питань: ' + (S.order || []).length + (st.limit ? ' · на спробу: ' + Math.round(st.limit / 60) + ' хв (таймер іде, навіть якщо закрити сторінку)' : ' · без обмеження часу'),
+        S.closesAt ? 'Тест відкритий до ' + fmtDT(S.closesAt) + '.' : '',
+        'Спроб: ' + (att >= 10 ? 'без обмеження' : att) + (last ? ' · використано: ' + last : '') + (att > 1 ? ' · у журнал іде ' + ({ best: 'найкраща', last: 'остання', avg: 'середня' })[st.keep || 'best'] : ''),
+        st.back === false ? 'Повертатися до попередніх питань не можна.' : 'Між питаннями можна переходити вільно.',
+        st.fx && st.fx !== 'off' ? 'Виходи зі сторінки тесту (інша вкладка, застосунок, вікно) фіксуються, і вчитель їх бачить.' : '',
+        st.fx === 'submit' ? 'Після ' + (st.fxN || 3) + ' виходів тест здається автоматично.' : '',
+        'Відповіді зберігаються автоматично після кожної зміни.'
+      ].filter(Boolean);
+      shell(iabBanner(), el('div', { class: 'card' },
+        el('div', { class: 'eyebrow' }, (ME.cls || S.clsName || '') + ' · ' + fullName(ME)), el('h1', {}, S.title), S.topic ? el('p', { class: 'mu' }, S.topic) : '',
+        st.desc ? mdEl(st.desc) : '', el('ul', { class: 'rules' }, rules.map(r => el('li', {}, r))),
+        el('button', { class: 'wide ok', onclick: e => { e.target.disabled = true; res(true) } }, last ? '▶ Почати спробу ' + (last + 1) : '▶ Почати тест'),
+        last ? el('button', { class: 'g wide', onclick: () => res(false) }, 'Переглянути результат попередньої спроби') : '',
+        el('button', { class: 'g small', onclick: async () => { if (await ask('Вийти?', 'Ви зможете повернутися за тим самим кодом.', 'Вийти')) { offAll(); location.href = location.pathname } } }, 'Це не я / вийти')));
+    });
   }
 
   /* ---------- 5. лобі + тест ---------- */
@@ -150,7 +190,16 @@
     const hb = setInterval(() => { aRef.child('hb').set(SV()).catch(() => { }) }, 15000);
     subs.push(() => clearInterval(hb));
 
-    const deadline = () => S && S.endAt ? S.endAt + (CTL.extra || 0) : 0;
+    const deadline = () => {
+      if (!S) return 0;
+      if (S.mode === 'window') {
+        let dl = Infinity;
+        if (S.set && S.set.limit && A && A.t0) dl = Math.min(dl, A.t0 + S.set.limit * 1000);
+        if (S.closesAt) dl = Math.min(dl, S.closesAt);
+        return dl === Infinity ? 0 : dl + (CTL.extra || 0);
+      }
+      return S.endAt ? S.endAt + (CTL.extra || 0) : 0;
+    };
     const lockMsg = () => S.state === 'pause' ? '⏸ Учитель призупинив тест. Зачекайте…' : (CTL.lock || (A && A.lk)) ? '🔒 Тест заблоковано вчителем через вихід зі сторінки. Зачекайте, доки вчитель розблокує.' : '';
     const isLocked = () => S.state === 'pause' || !!CTL.lock || !!(A && A.lk);
 
@@ -185,7 +234,7 @@
       }
       if (first && !started) { if (S.state === 'run') startTest(); else lobby() }
     });
-    on(T('fb/' + SID + '/' + UID + '/' + N + '/live'), 'value', s => { if (player) player.setLive(s.val() || {}) });
+    on(T('fbl/' + SID + '/' + UID + '/' + N), 'value', s => { if (player) player.setLive(s.val() || {}) });
 
     function lobby() {
       if (started || !A) return;
@@ -286,25 +335,49 @@
       }
       try { if (document.fullscreenElement) document.exitFullscreen() } catch (e) { }
       offAll();
+      if (S.mode === 'window') {
+        shell(el('div', { class: 'card center' }, el('div', { class: 'pulse', style: { margin: '10px auto' } }), el('p', {}, 'Відповіді надіслано. Перевіряю…')));
+        await Promise.race([callScript('testGrade', { sid: SID, uid: UID, n: N }).catch(e => console.warn(e)), new Promise(r => setTimeout(r, 20000))]);
+      }
       endedScreen(N);
     }
   }
 
   /* ---------- 6. після здачі ---------- */
-  function endedScreen(n) {
+  function endedScreen(n, why) {
     offAll();
-    const box = el('div', { class: 'card center' }, el('div', { class: 'big ok' }, '✓'), el('h1', {}, n ? 'Тест здано' : 'Тест завершено'),
-      el('p', { class: 'mu' }, S ? S.title : ''), el('div', { class: 'fbwait mu' }, n ? 'Відповіді надіслано. Результати з’являться, коли їх відкриє вчитель.' : 'Цей тест уже завершено.'));
-    const res = el('div', {});
-    shell(box, res);
-    if (!n) return;
-    on(T('fb/' + SID + '/' + UID + '/' + n), 'value', s => {
-      const f = s.val(); res.textContent = '';
+    const st = (S && S.set) || {};
+    const closed = why === 'closed' || (S && S.state === 'done');
+    const box = el('div', { class: 'card center' }, el('div', { class: 'big ok' }, n ? '✓' : '⏹'), el('h1', {}, n ? 'Тест здано' : closed ? 'Тест закрито' : 'Тест завершено'),
+      el('p', { class: 'mu' }, S ? S.title : ''));
+    const wait = el('div', { class: 'fbwait mu' }), res = el('div', {}), more = el('div', {});
+    shell(box, wait, more, res);
+    if (!n) { wait.textContent = closed && S && S.closesAt ? 'Тест був відкритий до ' + fmtDT(S.closesAt) + '.' : 'Цей тест уже завершено.'; return }
+    // ще одна спроба у «Вікні часу»
+    if (S.mode === 'window' && !closed && (!S.closesAt || now() < S.closesAt)) {
+      const allowed = (st.att || 1) + Object.keys(CTL.allow || {}).length;
+      if (n < allowed) more.append(el('button', { class: 'wide', onclick: e => { e.target.disabled = true; attemptFlow() } }, '↻ Почати спробу ' + (n + 1) + (st.att >= 10 ? '' : ' з ' + allowed)));
+    }
+    if (n > 1) more.append(el('div', { class: 'row', style: { justifyContent: 'center', margin: '10px 0' } }, el('span', { class: 'mu small' }, 'Спроби:'),
+      Array.from({ length: n }, (_, i) => el('button', { class: 'g small' + (i + 1 === n ? ' on' : ''), onclick: () => endedScreen(i + 1) }, String(i + 1)))));
+    const whyNot = () => st.show === 'none' ? 'Відповіді надіслано вчителю.' :
+      st.when === 'close' && S.closesAt ? 'Результати з’являться після закриття тесту: ' + fmtDT(S.closesAt) + '.' :
+        st.when === 'pub' ? 'Результати з’являться, коли їх опублікує вчитель.' : 'Результати з’являться за мить…';
+    wait.textContent = whyNot();
+    const sub = () => on(T('fb/' + SID + '/' + UID + '/' + n), 'value', s => showFb(s.val()), () => {
+      // ще зарано: правила бази не дають читати результат до дозволеного моменту
+      wait.textContent = whyNot();
+      if (st.when === 'close' && S.closesAt) { const t = setTimeout(sub, Math.max(5000, S.closesAt - now() + 3000)); subs.push(() => clearTimeout(t)) }
+    });
+    if (st.when === 'pub') on(T('sessions/' + SID + '/pub'), 'value', s => { if (s.val()) sub() });
+    else sub();
+    function showFb(f) {
+      res.textContent = '';
       if (!f || !f.lvl) return;
-      box.querySelector('.fbwait').textContent = '';
+      wait.textContent = '';
       res.append(el('div', { class: 'card score' },
         el('div', { class: 'gr' }, el('span', {}, 'Оцінка'), el('b', {}, f.pend ? (f.gr + '*') : f.gr)),
-        el('div', {}, el('div', { class: 'big2' }, fmtNum(f.sc) + ' з ' + fmtNum(f.mx) + ' балів'), el('div', { class: 'mu' }, fmtNum(f.pct) + ' %'),
+        el('div', {}, el('div', { class: 'big2' }, fmtNum(f.sc) + ' з ' + fmtNum(f.mx) + ' балів'), el('div', { class: 'mu' }, fmtNum(f.pct) + ' %' + (n > 1 || (st.att || 1) > 1 ? ' · спроба ' + n : '')),
           f.cnt ? el('div', { class: 'cnts' }, ['ok', 'part', 'bad', 'none'].map(k => el('span', { class: 'chip st-' + k }, ST_SYM[k] + ' ' + (f.cnt[k] || 0)))) : '',
           f.pend ? el('div', { class: 'mu small' }, '* попередня: частину відповідей ще перевіряє вчитель') : '')));
       if (f.lvl === 'marks' || f.lvl === 'keys') {
@@ -325,7 +398,7 @@
           res.append(list);
         });
       }
-    });
+    }
   }
 
   /* ---------- старт ---------- */

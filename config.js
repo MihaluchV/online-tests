@@ -10,8 +10,8 @@ const CFG = {
 };
 /* Репозиторій, куди кабінет завантажує зображення до питань (токен береться з кабінету сайту-хаба) */
 const IMG_REPO = { repo: "online-tests", branch: "main", dir: "img" };
-/* Адреса веб-застосунку Apps Script (знадобиться на етапі 2: журнал у таблиці, Telegram) */
-const SCRIPT_URL = "";
+/* Адреса веб-застосунку Apps Script (журнал у таблиці, Telegram, оцінювання «Вікна часу») — та сама, що й для оцінюваних завдань */
+const SCRIPT_URL = "https://script.google.com/macros/s/AKfycby5JuoBDhkyMaeFKb3bjrhbHsIZIhM4f741IKFEZzoxtfYlNnycEXdbmtxjUtl1QQYyRw/exec";
 /* Адреса Клас-коду — для посилання «Списки класів» */
 const KLASKOD_URL = "https://mihaluchv.github.io/online-education/#teacher";
-const APP_VER = "1.0.0";
+const APP_VER = "2.0.0";

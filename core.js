@@ -168,3 +168,20 @@ const QTYPES = {
 };
 const ST_LBL = { ok: 'Правильно', part: 'Частково', bad: 'Неправильно', none: 'Без відповіді', pend: 'Очікує перевірки' };
 const ST_SYM = { ok: '✓', part: '½', bad: '✗', none: '—', pend: '?' };
+
+/* ---------- виклик Apps Script (оцінювання «Вікна часу», журнал у таблиці) ---------- */
+async function callScript(op, data, withToken) {
+  if (!SCRIPT_URL) throw new Error('У config.js не вказано адресу Apps Script (SCRIPT_URL)');
+  const body = Object.assign({ op }, data || {});
+  if (withToken) body.idToken = await AU.currentUser.getIdToken();
+  const r = await fetch(SCRIPT_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) });
+  if (!r.ok) throw new Error('Apps Script: код ' + r.status);
+  return r.json();
+}
+/* дата для <input type="datetime-local"> і назад */
+const toLocalInput = ms => { const d = new Date(ms); return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()) + 'T' + p2(d.getHours()) + ':' + p2(d.getMinutes()) };
+const fromLocalInput = s => s ? new Date(s).getTime() : 0;
+const fmtDT = ms => fmtDate(ms) + ' ' + fmtHM(ms);
+
+/* короткий текст питання для таблиць (у «пропусках» тексту немає — збираємо з частин) */
+const qTitle = q => (q.text && q.text.trim() ? q.text : (q.parts || []).map(p => p.s != null ? p.s : '___').join('')).replace(/[*`]/g, '').replace(/\s+/g, ' ').trim();

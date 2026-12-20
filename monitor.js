@@ -25,17 +25,27 @@ async function monitorView(sid) {
   const demoB = el('button', { class: 'g small', title: 'Сховати прізвища, бали й виходи для показу в Zoom', onclick: () => { demo = !demo; demoB.classList.toggle('on', demo); wrap.classList.toggle('demo', demo); draw() } }, '🎥 Демонстрація');
   const table = el('table', { class: 'mt' }), wrap = el('div', { class: 'mtable-w' }, table);
   const distBox = el('div', { class: 'panel', style: { display: 'none' } });
+  let tab = 'mon', statsKey = '';
+  const statsBox = el('div', { style: { display: 'none' } });
+  const tabsEl = el('div', { class: 'tabs', style: { margin: '4px 0 12px' } },
+    el('button', { class: 'on', onclick: e => setTab('mon', e.target) }, '📡 Моніторинг'), el('button', { onclick: e => setTab('stats', e.target) }, '📊 Статистика'));
+  function setTab(t, b) {
+    tab = t; [...tabsEl.children].forEach(x => x.classList.toggle('on', x === b));
+    const mon = t === 'mon'; wrap.style.display = mon ? '' : 'none'; statsBox.style.display = mon ? 'none' : '';
+    mainEl.querySelectorAll('.monrow').forEach(x => x.style.display = mon ? '' : 'none');
+    statsKey = ''; draw();
+  }
   mainEl.append(
     el('div', { class: 'thead' }, el('button', { class: 'g small', onclick: () => location.hash = '#runs' }, '← Запуски'), titleEl, stateChip),
     el('div', { class: 'panel' },
       el('div', { class: 'mon-top' },
-        el('div', {}, el('div', { class: 'mu small' }, S.clsName + ' · наживо' + (S.topic ? ' · ' + S.topic : '')), el('div', { class: 'codebig', title: 'Код для учнів' }, S.code)),
+        el('div', {}, el('div', { class: 'mu small' }, S.clsName + (S.mode === 'window' ? ' · вікно часу · спроб: ' + ((S.set || {}).att >= 10 ? '∞' : ((S.set || {}).att || 1)) : ' · наживо') + (S.topic ? ' · ' + S.topic : '')), el('div', { class: 'codebig', title: 'Код для учнів' }, S.code)),
         el('div', { class: 'row' }, cb, lb, el('button', { class: 'g small', onclick: () => qrModal(S.title, link, S.code) }, '📱 QR')),
         el('div', { class: 'grow' }), timerEl),
       el('div', { class: 'row', style: { marginTop: '12px' } }, ctlBox, el('div', { class: 'grow' }), kpis),
       paceBox),
-    distBox,
-    el('div', { class: 'row', style: { margin: '6px 0 10px' } }, sortSel, filtSel, demoB, el('div', { class: 'grow' }),
+    distBox, tabsEl, statsBox,
+    el('div', { class: 'row monrow', style: { margin: '6px 0 10px' } }, sortSel, filtSel, demoB, el('div', { class: 'grow' }),
       el('span', { class: 'mu small' }, el('span', { class: 'chip st-ok' }, '✓'), ' ', el('span', { class: 'chip st-part' }, '½'), ' ', el('span', { class: 'chip st-bad' }, '✗'), ' ', el('span', { class: 'chip st-pend' }, '?'), ' ', el('span', { class: 'chip' }, '—'))),
     wrap);
 
@@ -53,7 +63,11 @@ async function monitorView(sid) {
   const fxList = a => Object.values(a.fx || {}).sort((x, y) => x.a - y.a);
   const fxTotal = a => fxList(a).reduce((s, x) => s + Math.max(0, x.b - x.a), 0) + (a.fo ? Math.max(0, now() - a.fo.a) : 0);
   const isOnline = a => a.on !== false && a.hb && now() - a.hb < 45000;
-  const deadlineOf = uid => S.endAt ? S.endAt + ((CTL[uid] || {}).extra || 0) : 0;
+  const deadlineOf = (uid, a) => {
+    const ex = (CTL[uid] || {}).extra || 0;
+    if (S.mode === 'window') { let d = Infinity; if ((S.set || {}).limit && a && a.t0) d = Math.min(d, a.t0 + S.set.limit * 1000); if (S.closesAt) d = Math.min(d, S.closesAt); return d === Infinity ? 0 : d + ex }
+    return S.endAt ? S.endAt + ex : 0;
+  };
 
   /* ---------- оцінювання в кабінеті (варіант B) ---------- */
   const lastW = {};            // що вже записали: щоб не писати те саме повторно
@@ -66,14 +80,14 @@ async function monitorView(sid) {
       const r = GR.attempt(S.qs, S.order, K, a.ans || {}, man, { partial: set.partial !== false });
       const key = uid + '/' + n, s = sig(r);
       const old = (RES[uid] || {})[n];
-      if (lastW[key] !== s && !(old && sig(old) === s)) { u['tests/res/' + sid + '/' + key] = r; lastW[key] = s }
+      if (lastW[key] !== s && !(old && sig(old) === s)) { u['tests/res/' + sid + '/' + key] = Object.assign({}, r, { srv: (old && old.srv) || null, tg: (old && old.tg) || null }); lastW[key] = s }
       // миттєва перевірка після кожної відповіді
       if (set.instant && a.st !== 'done') {
         const live = {}; Object.keys(a.ans || {}).forEach(id => { if (r.q[id] && r.q[id].st !== 'none') live[id] = r.q[id].st });
-        const ls = JSON.stringify(live); if (FBP[key + 'L'] !== ls) { u['tests/fb/' + sid + '/' + key + '/live'] = live; FBP[key + 'L'] = ls }
+        const ls = JSON.stringify(live); if (FBP[key + 'L'] !== ls) { u['tests/fbl/' + sid + '/' + key] = live; FBP[key + 'L'] = ls }
       }
       // підсумок для учня
-      if (a.st === 'done' && set.show !== 'none' && (set.when === 'now' || S.pub)) {
+      if (a.st === 'done' && set.show !== 'none' && S.mode !== 'window') {
         const f = { lvl: set.show, sc: r.sc, mx: r.mx, pct: r.pct, gr: r.gr, cnt: r.cnt, pend: r.pend };
         if (set.show === 'marks' || set.show === 'keys') { f.q = {}; for (const id in r.q) f.q[id] = r.q[id].st }
         if (set.show === 'keys') { f.k = {}; f.ex = {}; for (const id in K) { const k = Object.assign({}, K[id]); if (k.ex) { f.ex[id] = k.ex; delete k.ex } delete k.crit; f.k[id] = k } }
@@ -135,6 +149,21 @@ async function monitorView(sid) {
       const u = { ['tests/sessions/' + sid + '/state']: 'done', ['tests/sessions/' + sid + '/endedAt']: SV(), ['tests/my/' + TA.uid + '/' + sid + '/state']: 'done' };
       for (const uid in ATT) { const L = latest(uid); if (L && L.a.st !== 'done') { u['tests/att/' + sid + '/' + uid + '/' + L.n + '/st'] = 'done'; u['tests/att/' + sid + '/' + uid + '/' + L.n + '/why'] = 'teacher'; u['tests/att/' + sid + '/' + uid + '/' + L.n + '/sub'] = SV() } }
       await db.ref().update(u);
+      if (SCRIPT_URL) setTimeout(act.journal, 2500);   // дочекатися оцінок усіх здач
+    },
+    journal: async () => {
+      const t = toast('📤 Записую в таблицю…', '', 60000);
+      try { const r = await callScript('testJournal', { sid }, true); t.remove(); toast(r.ok ? '✓ Журнал у таблиці оновлено (спроб: ' + r.rows + ')' : '⚠ ' + r.error, r.ok ? 'ok' : 'err', 6000) }
+      catch (e) { t.remove(); toast('⚠ Не вдалося звернутися до Apps Script: ' + e.message, 'err', 8000) }
+    },
+    closeNow: async () => {
+      if (!(await ask('Закрити тест зараз?', 'Нові спроби почати буде не можна. Учні, які зараз проходять, здадуть те, що встигли (за хвилину-дві).', 'Закрити', true))) return;
+      const t = now(); await db.ref().update({ ['tests/sessions/' + sid + '/closesAt']: t, ['tests/win/' + sid + '/c']: t, ['tests/my/' + TA.uid + '/' + sid + '/closesAt']: t });
+    },
+    editClose: () => {
+      const inp = el('input', { type: 'datetime-local', value: toLocalInput(S.closesAt || Date.now() + 864e5) });
+      let m = null;
+      m = modal('Кінець вікна часу', el('label', {}, 'Закрити тест', inp), { foot: [el('button', { class: 'g', onclick: () => m.close() }, 'Скасувати'), el('button', { onclick: async () => { const v = fromLocalInput(inp.value); if (!v || v <= now()) { toast('Оберіть час у майбутньому', 'err'); return } await db.ref().update({ ['tests/sessions/' + sid + '/closesAt']: v, ['tests/win/' + sid + '/c']: v, ['tests/my/' + TA.uid + '/' + sid + '/closesAt']: v }); m.close(); toast('Новий кінець: ' + fmtDT(v), 'ok') } }, 'Зберегти')] });
     },
     publish: async () => { await T('sessions/' + sid + '/pub').set(true); toast('Результати опубліковано: учні бачать їх на своїй сторінці', 'ok') },
     go: k => { const i = Math.max(0, Math.min(S.order.length - 1, k)); T('sessions/' + sid + '/cq').set(i) },
@@ -157,20 +186,27 @@ async function monitorView(sid) {
   function draw() {
     const set = S.set || {}, { rows, missing } = rowsData(), N = S.order.length;
     // стан і кнопки
-    const SN = { lobby: ['🟡 Лобі: учні заходять', ''], run: ['🟢 Тест триває', 'st-ok'], pause: ['⏸ Пауза', 'st-part'], done: ['⏹ Завершено', ''] }[S.state] || [S.state, ''];
+    const W = S.mode === 'window', wOpen = W && S.state !== 'done' && (!S.opensAt || now() >= S.opensAt) && (!S.closesAt || now() < S.closesAt);
+    const SN = W ? (S.state === 'done' || (S.closesAt && now() >= S.closesAt) ? ['⏹ Вікно закрито', ''] : wOpen ? ['🟢 Вікно відкрите', 'st-ok'] : ['🕒 Ще не відкрито', 'st-part'])
+      : { lobby: ['🟡 Лобі: учні заходять', ''], run: ['🟢 Тест триває', 'st-ok'], pause: ['⏸ Пауза', 'st-part'], done: ['⏹ Завершено', ''] }[S.state] || [S.state, ''];
     stateChip.textContent = SN[0]; stateChip.className = 'chip ' + SN[1];
     ctlBox.textContent = '';
-    if (S.state === 'lobby') ctlBox.append(el('button', { class: 'ok', onclick: act.start }, '▶ Старт (' + rows.length + ' у лобі)'));
-    if (S.state === 'run') ctlBox.append(el('button', { class: 'g', onclick: act.pause }, '⏸ Пауза'), el('button', { class: 'g', disabled: !S.endAt, title: S.endAt ? '' : 'Тест без ліміту часу', onclick: act.plus5 }, '＋5 хв усім'));
-    if (S.state === 'pause') ctlBox.append(el('button', { class: 'ok', onclick: act.resume }, '▶ Продовжити'));
-    if (S.state !== 'done') ctlBox.append(el('button', { class: 'danger', onclick: act.finish }, '⏹ Завершити для всіх'));
+    if (W) {
+      ctlBox.append(el('span', { class: 'mu' }, '📅 ' + (S.opensAt ? fmtDT(S.opensAt) : '—') + ' → ' + (S.closesAt ? fmtDT(S.closesAt) : 'без кінцевої дати')));
+      if (S.state !== 'done') ctlBox.append(el('button', { class: 'g small', onclick: act.editClose }, '✎ Змінити кінець'), el('button', { class: 'danger small', onclick: act.closeNow }, '⏹ Закрити зараз'));
+    }
+    if (!W && S.state === 'lobby') ctlBox.append(el('button', { class: 'ok', onclick: act.start }, '▶ Старт (' + rows.length + ' у лобі)'));
+    if (!W && S.state === 'run') ctlBox.append(el('button', { class: 'g', onclick: act.pause }, '⏸ Пауза'), el('button', { class: 'g', disabled: !S.endAt, title: S.endAt ? '' : 'Тест без ліміту часу', onclick: act.plus5 }, '＋5 хв усім'));
+    if (!W && S.state === 'pause') ctlBox.append(el('button', { class: 'ok', onclick: act.resume }, '▶ Продовжити'));
+    if (!W && S.state !== 'done') ctlBox.append(el('button', { class: 'danger', onclick: act.finish }, '⏹ Завершити для всіх'));
+    if (SCRIPT_URL && (W || S.state === 'done')) ctlBox.append(el('button', { class: 'g small', title: 'Записати або оновити рядки на аркуші «Журнал онлайн тестування» (після ручних оцінок теж)', onclick: act.journal }, '📤 Журнал у таблиці'));
     if (set.show !== 'none' && set.when === 'pub') ctlBox.append(S.pub ? el('span', { class: 'chip st-ok' }, '✓ Результати опубліковано') : el('button', { onclick: act.publish, disabled: !rows.some(r => r.a.st === 'done') }, '📣 Опублікувати результати'));
     // темп за вчителем
     paceBox.textContent = ''; distBox.style.display = 'none';
     if (set.pace === 'teacher' && S.state !== 'done') {
       const i = S.cq || 0, id = S.order[i];
       paceBox.style.marginTop = '12px';
-      paceBox.append(el('b', {}, 'Питання ' + (i + 1) + ' з ' + N + ':'), el('span', { class: 'mu', style: { maxWidth: '420px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, (S.qs[id].text || '').slice(0, 90)),
+      paceBox.append(el('b', {}, 'Питання ' + (i + 1) + ' з ' + N + ':'), el('span', { class: 'mu', style: { maxWidth: '420px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, qTitle(S.qs[id]).slice(0, 90)),
         el('button', { class: 'g small', disabled: i === 0, onclick: () => act.go(i - 1) }, '← Попереднє'),
         el('button', { class: 'small', disabled: i >= N - 1, onclick: () => act.go(i + 1) }, 'Наступне →'),
         (S.reveal || {})[id] ? el('span', { class: 'chip st-ok' }, 'відповідь показано') : el('button', { class: 'g small', onclick: act.reveal }, '👁 Показати відповідь класу'));
@@ -180,10 +216,11 @@ async function monitorView(sid) {
     const done = rows.filter(r => r.a.st === 'done').length, runN = rows.filter(r => r.a.st === 'run').length, wait = rows.filter(r => r.a.st === 'wait').length;
     kpis.textContent = '';
     [['не зайшли', missing.length], ['у лобі', wait], ['проходять', runN], ['здали', done]].forEach(([t, v]) => kpis.append(el('span', { class: 'kpi' }, el('b', {}, String(v)), t)));
-    const avg = rows.filter(r => r.r && r.a.st === 'done'); if (avg.length) kpis.append(el('span', { class: 'kpi' }, el('b', {}, fmtNum(avg.reduce((s, r) => s + r.r.pct, 0) / avg.length) + '%'), 'середній'));
+    const cnt = statsData(S, ATT, RES, ROS).st; if (cnt.length) kpis.append(el('span', { class: 'kpi', title: 'За зарахованою спробою кожного учня' }, el('b', {}, fmtNum(cnt.reduce((s, x) => s + x.r.pct, 0) / cnt.length) + '%'), 'середній'));
     // таймер
     const dl = S.state === 'run' && S.endAt ? S.endAt - now() : S.state === 'pause' && S.endAt ? S.endAt - S.pausedAt : 0;
-    timerEl.textContent = S.endAt && S.state !== 'done' && S.state !== 'lobby' ? '⏱ ' + fmtClock(dl) : S.state === 'lobby' ? (set.limit ? '⏱ ' + Math.round(set.limit / 60) + ':00' : '⏱ без ліміту') : '';
+    timerEl.textContent = W ? (wOpen && S.closesAt ? '⏱ до закриття ' + (S.closesAt - now() > 864e5 ? Math.floor((S.closesAt - now()) / 864e5) + ' дн' : fmtClock(S.closesAt - now())) : '')
+      : S.endAt && S.state !== 'done' && S.state !== 'lobby' ? '⏱ ' + fmtClock(dl) : S.state === 'lobby' ? (set.limit ? '⏱ ' + Math.round(set.limit / 60) + ':00' : '⏱ без ліміту') : '';
     timerEl.style.display = timerEl.textContent ? '' : 'none';
     // фільтр і сортування
     let list = rows.filter(r => filt === 'all' || (filt === 'fx' && r.fxN) || (filt === 'notdone' && r.a.st !== 'done') || (filt === 'pend' && r.r && r.r.pend));
@@ -192,7 +229,7 @@ async function monitorView(sid) {
     // таблиця
     table.textContent = '';
     const hr = el('tr', {}, el('th', { class: 'sticky' }, 'Учень'));
-    S.order.forEach((id, i) => hr.append(el('th', { title: (QTYPES[S.qs[id].t] || {}).n + ': ' + (S.qs[id].text || '').slice(0, 120), style: { cursor: 'pointer' }, onclick: () => qStats(id, i, rows) }, 'П' + (i + 1))));
+    S.order.forEach((id, i) => hr.append(el('th', { title: (QTYPES[S.qs[id].t] || {}).n + ': ' + qTitle(S.qs[id]).slice(0, 120), style: { cursor: 'pointer' }, onclick: () => qStats(id, i, rows) }, 'П' + (i + 1))));
     ['Прогрес', 'Бал', 'Оцінка', 'Час', 'Виходи'].forEach(t => hr.append(el('th', {}, t)));
     const tb = el('tbody');
     list.forEach(rw => {
@@ -229,6 +266,10 @@ async function monitorView(sid) {
     fr.append(el('td', {}), el('td', {}), el('td', {}), el('td', {}), el('td', {}));
     table.append(el('thead', {}, hr), tb, el('tfoot', {}, fr));
     if (!rows.length && !missing.length) tb.append(el('tr', {}, el('td', { colspan: N + 6, class: 'empty' }, 'Поки ніхто не зайшов. Покажіть учням код ', el('b', { class: 'mono' }, S.code), ' або QR-код.')));
+    if (tab === 'stats') {
+      const k = JSON.stringify(RES).length + '|' + JSON.stringify(MAN).length + '|' + Object.keys(ATT).map(u => Object.keys(ATT[u] || {}).map(n => (ATT[u][n] || {}).st).join()).join();
+      if (k !== statsKey) { statsKey = k; const sc = scrollY; statsBox.textContent = ''; statsBox.append(statsPanel(S, K, ATT, RES, ROS, { qStats: (id, i) => qStats(id, i, rowsData().rows), openDrawer })); scrollTo(0, sc) }
+    }
     if (open && !(drawer && drawer.contains(document.activeElement) && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName))) drawDrawer();
   }
 
@@ -252,18 +293,19 @@ async function monitorView(sid) {
   }
   function qStats(id, i, rows) {
     const q = S.qs[id];
-    modal('Питання ' + (i + 1) + ' · ' + QTYPES[q.t].n, el('div', {}, mdEl(q.text, 'qtext'), q.img ? el('img', { src: q.img, class: 'qimg', alt: '' }) : '', distribution(id, rows)), { cls: 'mid' });
+    modal('Питання ' + (i + 1) + ' · ' + QTYPES[q.t].n, el('div', {}, q.text ? mdEl(q.text, 'qtext') : el('div', { class: 'qtext' }, qTitle(q)), q.img ? el('img', { src: q.img, class: 'qimg', alt: '' }) : '', distribution(id, rows)), { cls: 'mid' });
   }
 
   /* ---------- деталі учня ---------- */
   let drawer = null;
-  function openDrawer(uid) { open = uid; if (!drawer) { drawer = el('aside', { class: 'drawer', role: 'dialog', 'aria-label': 'Деталі учня' }); document.body.append(drawer); TA.cleanup.push(() => drawer && drawer.remove()) } drawDrawer(); draw() }
+  let openN = null;
+  function openDrawer(uid, n) { open = uid; openN = n || null; if (!drawer) { drawer = el('aside', { class: 'drawer', role: 'dialog', 'aria-label': 'Деталі учня' }); document.body.append(drawer); TA.cleanup.push(() => drawer && drawer.remove()) } drawDrawer(); draw() }
   function closeDrawer() { open = null; if (drawer) { drawer.remove(); drawer = null } draw() }
   const escK = e => { if (e.key === 'Escape' && drawer && !document.querySelector('.mback')) closeDrawer() };
   addEventListener('keydown', escK); TA.cleanup.push(() => removeEventListener('keydown', escK));
   function drawDrawer() {
     if (!drawer || !open) return;
-    const L = latest(open); if (!L) return closeDrawer();
+    const L = openN && ATT[open] && ATT[open][openN] ? { n: openN, a: ATT[open][openN] } : latest(open); if (!L) return closeDrawer();
     const a = L.a, uid = open, n = L.n, r = (RES[uid] || {})[n], ctl = CTL[uid] || {}, lk = !!(a.lk || ctl.lock);
     const aBase = 'att/' + sid + '/' + uid + '/' + n;
     const sc = drawer.querySelector('.dbody') ? drawer.querySelector('.dbody').scrollTop : 0;
@@ -271,7 +313,10 @@ async function monitorView(sid) {
     const body = el('div', { class: 'dbody' });
     drawer.append(el('header', {}, el('h3', {}, fullName(a)), el('button', { class: 'ib', 'aria-label': 'Закрити', onclick: closeDrawer }, '✕')), body);
     const t0 = S.startAt && S.startAt > a.t0 ? S.startAt : a.t0, t1 = a.sub || now();
-    body.append(el('div', { class: 'mu small' }, [a.cls, a.guest ? 'гість' + (a.note ? ' (' + a.note + ')' : '') : '', a.dev, 'спроба ' + n].filter(Boolean).join(' · ')),
+    const allN = Object.keys(ATT[uid] || {}).map(Number).filter(x => x > 0 && !ATT[uid][x].mv).sort((x, y) => x - y);
+    if (allN.length > 1) body.append(el('div', { class: 'row', style: { marginBottom: '8px' } }, el('span', { class: 'mu small' }, 'Спроба:'),
+      allN.map(x => { const rr = (RES[uid] || {})[x]; return el('button', { class: 'g small' + (x === n ? ' on' : ''), onclick: () => { openN = x; drawDrawer() } }, x + (rr ? ' · ' + rr.gr : '')) })));
+    body.append(el('div', { class: 'mu small' }, [a.cls, a.guest ? 'гість' + (a.note ? ' (' + a.note + ')' : '') : '', a.dev, 'спроба ' + n, a.t0 ? 'початок ' + fmtDT(a.t0) : '', a.sub ? 'здано ' + fmtHM(a.sub) : ''].filter(Boolean).join(' · ')),
       el('div', { class: 'kpis', style: { margin: '10px 0' } },
         el('span', { class: 'kpi' }, el('b', {}, r ? fmtNum(r.sc) + '/' + fmtNum(r.mx) : '—'), 'балів'),
         el('span', { class: 'kpi' }, el('b', {}, r ? r.gr + (r.pend ? '*' : '') : '—'), 'оцінка'),
@@ -281,11 +326,11 @@ async function monitorView(sid) {
     // дії
     const acts = el('div', { class: 'row', style: { margin: '12px 0' } });
     if (a.st !== 'done') {
-      acts.append(el('button', { class: 'g small', disabled: !S.endAt, onclick: () => T('ctl/' + sid + '/' + uid + '/extra').set((ctl.extra || 0) + 300000) }, '＋5 хв'));
+      acts.append(el('button', { class: 'g small', disabled: !deadlineOf(uid, a), onclick: () => T('ctl/' + sid + '/' + uid + '/extra').set((ctl.extra || 0) + 300000) }, '＋5 хв'));
       acts.append(lk ? el('button', { class: 'ok small', onclick: () => { T('ctl/' + sid + '/' + uid + '/lock').set(null); T(aBase).update({ lk: null, ub: Object.keys(a.fx || {}).length }) } }, '🔓 Розблокувати')
         : el('button', { class: 'g small', onclick: () => T('ctl/' + sid + '/' + uid + '/lock').set(true) }, '🔒 Заблокувати'));
       acts.append(el('button', { class: 'g small', onclick: async () => { if (await ask('Завершити спробу?', 'Тест учня буде здано з поточними відповідями.', 'Завершити', true)) T(aBase).update({ st: 'done', why: 'teacher', sub: SV() }) } }, '⏹ Завершити спробу'));
-    } else if (S.state !== 'done') {
+    } else if (S.state !== 'done' && (S.mode !== 'window' || !S.closesAt || now() < S.closesAt)) {
       acts.append(el('button', { class: 'g small', onclick: async () => { if (await ask('Дозволити ще одну спробу?', 'Учень побачить кнопку «Почати спробу ' + (n + 1) + '». Попередня спроба збережеться.', 'Дозволити')) T('ctl/' + sid + '/' + uid + '/allow/' + (n + 1)).set(true) } }, '↻ Дозволити ще спробу'));
     }
     acts.append(el('button', { class: 'g small', title: 'Учень зможе увійти під своїм іменем з іншого пристрою. Відповіді перенесуться, поки цей кабінет відкритий.', onclick: async () => { if (await ask('Розблокувати ім’я?', 'Учень зможе увійти під цим іменем з іншого пристрою (наприклад, після збою). Відповіді перенесуться автоматично, поки цей кабінет відкритий.', 'Розблокувати')) { await T('claims/' + sid + '/' + a.sk).remove(); toast('Ім’я розблоковано') } } }, '🔑 Розблокувати ім’я'));
@@ -310,7 +355,7 @@ async function monitorView(sid) {
       body.append(el('div', { class: 'dq st-' + rq.st },
         el('div', { class: 'row' }, el('b', {}, 'П' + (i + 1)), el('span', { class: 'chip st-' + rq.st }, ST_SYM[rq.st] + ' ' + ST_LBL[rq.st]), el('span', { class: 'grow mono small' }, fmtNum(rq.s) + ' / ' + fmtNum(pts)),
           el('label', { class: 'small', style: { margin: 0, display: 'flex', gap: '6px', alignItems: 'center' }, title: 'Виставити бал вручну (порожньо — автоматично)' }, '✎', inp)),
-        mdEl((q.text || '').length > 400 ? q.text.slice(0, 400) + '…' : q.text, 'qtext'),
+        q.text ? mdEl(q.text.length > 400 ? q.text.slice(0, 400) + '…' : q.text, 'qtext') : el('div', { class: 'qtext' }, qTitle(q)),
         el('div', {}, 'Відповідь: ', el('span', { class: 'ans' }, QV.ansText(q, v))),
         q.t !== 'essay' || (K[id] || {}).sample ? el('div', { class: 'key' }, 'Правильно: ' + QV.keyText(q, K[id])) : '',
         q.t === 'essay' && (K[id] || {}).crit ? el('div', { class: 'mu small' }, 'Критерії: ' + K[id].crit) : ''));
@@ -320,7 +365,7 @@ async function monitorView(sid) {
 
   /* ---------- годинник: таймер, дедлайн ---------- */
   const tk = setInterval(() => {
-    if (S.state === 'run' && S.endAt) {
+    if (S.mode !== 'window' && S.state === 'run' && S.endAt) {
       const u = {};
       for (const uid in ATT) { const L = latest(uid); if (L && !L.a.mv && L.a.st !== 'done' && now() > deadlineOf(uid) + 5000) { const b = 'tests/att/' + sid + '/' + uid + '/' + L.n + '/'; u[b + 'st'] = 'done'; u[b + 'why'] = 'time'; u[b + 'sub'] = SV() } }
       if (Object.keys(u).length) db.ref().update(u).catch(() => { });

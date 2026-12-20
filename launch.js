@@ -5,7 +5,25 @@ async function launchDialog(tid) {
   const bad = D.order.map((id, i) => problems(D.qs[id]).length ? i + 1 : 0).filter(Boolean);
   const cls = Object.keys(TA.classes).map(k => ({ k, name: TA.classes[k].name || k, n: Object.keys(TA.classes[k].roster || {}).length })).sort((a, b) => a.name.localeCompare(b.name, 'uk', { numeric: true }));
   const csel = el('select', {}, cls.length ? cls.map(c => el('option', { value: c.k }, c.name + ' (' + c.n + ' уч.)')) : el('option', { value: '' }, 'Класів немає — створіть клас у Клас-коді'));
-  const mode = el('select', {}, el('option', { value: 'live' }, 'Наживо — я на уроці, бачу все в кабінеті'), el('option', { value: 'window', disabled: true }, 'Вікно часу — з’явиться на етапі 2'));
+  const mode = el('select', {}, el('option', { value: 'live' }, 'Наживо — я на уроці, бачу все в кабінеті'), el('option', { value: 'window' }, 'Вікно часу — учні проходять самостійно в заданий проміжок'));
+  /* поля «Вікна часу» */
+  const t0 = new Date(); t0.setSeconds(0, 0);
+  const t1 = new Date(t0.getTime() + 7 * 864e5); t1.setHours(23, 59, 0, 0);
+  const opens = el('input', { type: 'datetime-local', value: toLocalInput(t0.getTime()) });
+  const closes = el('input', { type: 'datetime-local', value: toLocalInput(t1.getTime()) });
+  const noClose = el('input', { type: 'checkbox' }); noClose.onchange = () => { closes.disabled = noClose.checked };
+  const attSel = el('select', {}, [1, 2, 3, 4, 5].map(n => el('option', { value: n }, String(n))), el('option', { value: 10 }, 'без обмеження'));
+  const keepSel = el('select', {}, el('option', { value: 'best' }, 'найкраща'), el('option', { value: 'last' }, 'остання'), el('option', { value: 'avg' }, 'середня'));
+  const tg = el('input', { type: 'checkbox', checked: true });
+  const keepRow = el('label', {}, 'Що йде в журнал', keepSel);
+  attSel.onchange = () => { keepRow.style.display = +attSel.value > 1 ? '' : 'none' }; keepRow.style.display = 'none';
+  const winBox = el('div', { class: 'fieldset', style: { display: 'none' } }, el('legend', {}, 'Вікно часу'),
+    el('div', { class: 'grid2' }, el('label', {}, 'Відкрити', opens), el('label', {}, 'Закрити', closes)),
+    el('label', { class: 'chk' }, noClose, 'Без кінцевої дати (закрию вручну)'),
+    el('div', { class: 'grid2' }, el('label', {}, 'Кількість спроб', attSel), keepRow),
+    el('label', { class: 'chk' }, tg, 'Сповіщення в Telegram про кожного, хто здав'),
+    el('p', { class: 'mu small' }, 'Ліміт часу з налаштувань діє на кожну спробу. Оцінює Apps Script, тож кабінет може бути закритим.'));
+  mode.onchange = () => { winBox.style.display = mode.value === 'window' ? '' : 'none' };
   let S = Object.assign({}, DEF_SET, D.set || {});
   const sumEl = el('div', { class: 'mu small' });
   const sumUpd = () => { sumEl.textContent = (S.pace === 'teacher' ? 'Темп за вчителем' : 'Вільний темп') + ' · ' + (S.limit ? Math.round(S.limit / 60) + ' хв' : 'без ліміту часу') + ' · виходи: ' + ({ off: 'не фіксуються', log: 'фіксуються', warn: 'попередження', lock: 'блокування після ' + S.fxN, submit: 'автоздача після ' + S.fxN })[S.fx] + ' · учень бачить: ' + ({ none: 'нічого', score: 'бал і оцінку', marks: '+ правильні/ні', keys: '+ відповіді' })[S.show] + (S.show !== 'none' ? (S.when === 'pub' ? ' (після публікації)' : ' (одразу)') : '') };
@@ -14,7 +32,7 @@ async function launchDialog(tid) {
   const go = el('button', {}, '▶ Створити запуск');
   const body = el('div', {},
     bad.length ? el('div', { class: 'banner warn' }, '⚠ Є що виправити в питаннях: ' + bad.join(', ') + '. Можна запускати, але перевірте ці питання.') : '',
-    el('label', {}, 'Клас', csel), el('label', {}, 'Режим', mode),
+    el('label', {}, 'Клас', csel), el('label', {}, 'Режим', mode), winBox,
     el('div', { class: 'fieldset' }, el('legend', {}, 'Налаштування'), sumEl, el('button', { class: 'g small', style: { marginTop: '8px' }, onclick: async () => { const s = await settingsModal({ set: S }, null, true); if (s) { S = s; sumUpd() } } }, '⚙ Змінити для цього запуску')),
     el('p', { class: 'mu small' }, 'Після створення учні зможуть зайти за кодом і чекатимуть у лобі, доки ви не натиснете «Старт».'), err);
   const m = modal('Запуск: ' + (D.title || ''), body, { cls: 'mid', foot: [el('button', { class: 'g', onclick: () => m.close() }, 'Скасувати'), go] });
@@ -27,13 +45,19 @@ async function launchDialog(tid) {
       const urls = []; D.order.forEach(id => { const q = D.qs[id]; if (q.img) urls.push(q.img); (q.opts || []).forEach(o => o.img && urls.push(o.img)) });
       const miss = await IMG.missing(urls);
       if (miss.length && !(await ask('Зображення ще публікуються', el('p', {}, miss.length + ' зображень ще недоступні на сайті (GitHub Pages оновлюється 1–2 хв). Учні можуть їх не побачити. Запустити все одно?'), 'Запустити'))) { go.disabled = false; go.textContent = '▶ Створити запуск'; return }
-      const sid = await createSession(tid, D, csel.value, mode.value, S);
+      let W = null;
+      if (mode.value === 'window') {
+        W = { opensAt: fromLocalInput(opens.value) || Date.now(), closesAt: noClose.checked ? 0 : fromLocalInput(closes.value), att: +attSel.value, keep: keepSel.value, tg: tg.checked };
+        if (W.closesAt && W.closesAt <= Math.max(W.opensAt, Date.now())) { err.textContent = 'Дата закриття має бути пізніше за відкриття й за поточний час'; go.disabled = false; go.textContent = '▶ Створити запуск'; return }
+        if (!SCRIPT_URL) { err.textContent = 'Для «Вікна часу» потрібна адреса Apps Script у config.js'; go.disabled = false; go.textContent = '▶ Створити запуск'; return }
+      }
+      const sid = await createSession(tid, D, csel.value, mode.value, S, W);
       m.close(); location.hash = '#run/' + sid;
     } catch (e) { err.textContent = 'Не вдалося: ' + AE(e); go.disabled = false; go.textContent = '▶ Створити запуск' }
   };
 }
 
-async function createSession(tid, D, cid, mode, S) {
+async function createSession(tid, D, cid, mode, S, W) {
   let code = '';
   for (let i = 0; i < 12; i++) { const c = genCode(); if (!(await T('codes/' + c).once('value')).exists()) { code = c; break } }
   if (!code) throw new Error('Не вдалося підібрати вільний код, спробуйте ще раз');
@@ -42,12 +66,14 @@ async function createSession(tid, D, cid, mode, S) {
   order.forEach(id => { const { pub, key } = splitQ(D.qs[id]); qs[id] = pub; keys[id] = key });
   const set = Object.assign({}, S); if (set.pace === 'teacher') set.shufQ = false;
   if (mode === 'live') set.att = 1;
+  if (mode === 'window') { set.att = W.att; set.keep = W.keep; set.tg = W.tg; set.pace = 'free'; set.instant = false; if (set.fx === 'lock') set.fx = 'warn' }
   const clsName = (TA.classes[cid] && TA.classes[cid].name) || '';
   const u = {};
-  u['tests/sessions/' + sid] = { o: TA.uid, tid, code, title: D.title || 'Тест', topic: D.topic || '', cls: cid, clsName, mode, state: 'lobby', set, qs, order, created: SV(), endAt: 0, cq: 0 };
+  u['tests/sessions/' + sid] = { o: TA.uid, tid, code, title: D.title || 'Тест', topic: D.topic || '', cls: cid, clsName, mode, state: mode === 'window' ? 'run' : 'lobby', set, qs, order, created: SV(), endAt: 0, cq: 0 };
+  if (mode === 'window') { u['tests/sessions/' + sid].opensAt = W.opensAt; u['tests/sessions/' + sid].closesAt = W.closesAt; u['tests/win/' + sid] = { o: TA.uid, c: W.closesAt } }
   u['tests/skeys/' + sid] = { o: TA.uid, k: keys };
   u['tests/codes/' + code] = { s: sid, o: TA.uid };
-  u['tests/my/' + TA.uid + '/' + sid] = { title: D.title || 'Тест', topic: D.topic || '', cls: clsName, mode, state: 'lobby', code, created: SV(), tid, n: order.length };
+  u['tests/my/' + TA.uid + '/' + sid] = { title: D.title || 'Тест', topic: D.topic || '', cls: clsName, cid, mode, state: mode === 'window' ? 'run' : 'lobby', code, created: SV(), tid, n: order.length, opensAt: W ? W.opensAt : null, closesAt: W ? W.closesAt : null };
   await db.ref().update(u);
   return sid;
 }
@@ -64,7 +90,7 @@ function runsView() {
     ids.forEach(id => {
       const r = v[id], st = ST[r.state] || ['', r.state];
       list.append(el('div', { class: 'litem' },
-        el('div', { class: 'lt' }, el('b', {}, r.title), el('span', { class: 'mu small' }, [r.cls, r.created ? fmtDate(r.created) + ' ' + fmtHM(r.created) : '', r.mode === 'live' ? 'наживо' : 'вікно часу', 'код ' + r.code].filter(Boolean).join(' · '))),
+        el('div', { class: 'lt' }, el('b', {}, r.title), el('span', { class: 'mu small' }, [r.cls, r.created ? fmtDate(r.created) + ' ' + fmtHM(r.created) : '', r.mode === 'live' ? 'наживо' : 'вікно: ' + (r.opensAt ? fmtDT(r.opensAt) : '') + ' – ' + (r.closesAt ? fmtDT(r.closesAt) : 'без кінця'), 'код ' + r.code].filter(Boolean).join(' · '))),
         el('span', { class: 'chip' }, st[0] + ' ' + st[1]),
         el('button', { class: 'small', onclick: () => location.hash = '#run/' + id }, 'Відкрити'),
         el('button', { class: 'ib', title: 'Архів JSON', 'aria-label': 'Завантажити архів', onclick: () => archiveSession(id) }, '⬇'),
@@ -73,7 +99,7 @@ function runsView() {
   };
   ref.on('value', fn); TA.cleanup.push(() => ref.off('value', fn));
 }
-const SESS_PARTS = ['sessions', 'skeys', 'att', 'ctl', 'claims', 'res', 'fb', 'man'];
+const SESS_PARTS = ['sessions', 'skeys', 'att', 'ctl', 'claims', 'res', 'fb', 'fbl', 'man', 'win'];
 async function archiveSession(sid) {
   const out = { format: 'online-tests-session', v: 1, exported: Date.now() };
   for (const p of SESS_PARTS) out[p] = (await T(p + '/' + sid).once('value').catch(() => null))?.val() || null;

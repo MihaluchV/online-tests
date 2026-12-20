@@ -53,7 +53,7 @@ function shellT() {
   const who = TA.prof ? [TA.prof.last, TA.prof.first].filter(Boolean).join(' ') || TA.prof.login : '';
   const side = el('aside', { class: 'side' },
     el('div', { class: 'brand' }, el('span', { class: 'logo' }, '✓'), el('b', {}, 'Онлайн-тести')),
-    nav('tests', '📝', 'Тести'), nav('runs', '▶', 'Запуски'), nav('journal', '📒', 'Журнал (етап 2)', true), nav('settings', '⚙', 'Налаштування'),
+    nav('tests', '📝', 'Тести'), nav('runs', '▶', 'Запуски'), nav('journal', '📒', 'Журнал'), nav('settings', '⚙', 'Налаштування'),
     el('div', { class: 'spacer' }),
     el('button', { class: 'nav', title: 'Тема', onclick: () => setTheme(isDark() ? 'light' : 'dark') }, el('span', { class: 'ni' }, '◐'), el('span', {}, 'Світла / темна')),
     el('button', { class: 'nav collapse', title: 'Згорнути панель', onclick: () => { app.classList.toggle('collapsed'); try { localStorage.setItem('ot_side', app.classList.contains('collapsed') ? '1' : '') } catch (e) { } } }, el('span', { class: 'ni' }, '⇤'), el('span', {}, 'Згорнути')),
@@ -74,6 +74,7 @@ function route() {
   if (v === 'runs') return runsView();
   if (v === 'run' && id) return monitorView(id);
   if (v === 'settings') return settingsView();
+  if (v === 'journal') return journalView();
   testsView();
 }
 addEventListener('hashchange', () => { if (TA.uid) route() });
