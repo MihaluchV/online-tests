@@ -436,6 +436,12 @@
       "meta": {
         ".read": "auth != null && auth.token.firebase.sign_in_provider === 'password'"
       },
+      "qstat": {
+        "$uid": {
+          ".read": "auth != null && auth.uid === $uid && auth.token.firebase.sign_in_provider === 'password'",
+          ".write": "auth != null && auth.uid === $uid && auth.token.firebase.sign_in_provider === 'password'"
+        }
+      },
       "hints": {
         "$sid": {
           ".read": "auth != null && data.child('o').val() === auth.uid",

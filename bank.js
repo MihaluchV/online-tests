@@ -29,10 +29,13 @@ const BANK = (() => {
     });
   }
   const tagVals = k => [...new Set(list().map(x => (x.tags || {})[k]).filter(v => v != null && String(v).trim()).map(v => String(v).trim()))].sort((a, b) => a.localeCompare(b, 'uk', { numeric: true }));
-  const copyQ = (q, id) => { const c = JSON.parse(JSON.stringify(q)); c.id = id || newId('q'); return c };
+  // копія питання з банку пам’ятає, звідки вона (bsrc) — для статистики складності (5.13)
+  const copyQ = (q, id, src) => { const c = JSON.parse(JSON.stringify(q)); c.id = id || newId('q'); if (src) c.bsrc = src; return c };
   async function save(q, tags, from) {
-    const c = copyQ(q); delete c.id;
-    await T('bank/' + TA.uid).push({ q: c, tags: { cls: String(tags.cls || '').trim(), topic: String(tags.topic || '').trim(), diff: tags.diff ? +tags.diff : 0 }, ts: SV(), from: from || '' });
+    const c = copyQ(q); delete c.id; delete c.bsrc;
+    const r = T('bank/' + TA.uid).push();
+    await r.set({ q: c, tags: { cls: String(tags.cls || '').trim(), topic: String(tags.topic || '').trim(), diff: tags.diff ? +tags.diff : 0 }, ts: SV(), from: from || '' });
+    return r.key;
   }
 
   /* ---------- вікно тегів ---------- */
@@ -98,7 +101,7 @@ const BANK = (() => {
       L.forEach(x => {
         const cb = el('input', { type: 'checkbox', checked: chosen.has(x.bid), 'aria-label': 'Вибрати' }); cb.onchange = () => { cb.checked ? chosen.add(x.bid) : chosen.delete(x.bid); draw() };
         box.append(el('div', { class: 'litem bkitem' }, cb, el('span', { 'aria-hidden': 'true', style: { fontSize: '20px' } }, QTYPES[x.q.t].i),
-          el('div', { class: 'lt' }, el('b', {}, (qPlain(x.q) || QTYPES[x.q.t].n).slice(0, 160)), el('div', { class: 'row', style: { gap: '4px' } }, tagChips(x.tags), x.from ? el('span', { class: 'mu small' }, 'з тесту «' + x.from + '»') : '')),
+          el('div', { class: 'lt' }, el('b', {}, (qPlain(x.q) || QTYPES[x.q.t].n).slice(0, 160)), el('div', { class: 'row', style: { gap: '4px' } }, tagChips(x.tags), QSTAT.badge(QSTAT.forBank(x.bid)), x.from ? el('span', { class: 'mu small' }, 'з тесту «' + x.from + '»') : '')),
           el('button', { class: 'ib', title: 'Переглянути', 'aria-label': 'Переглянути', onclick: () => preview(x) }, '👁'),
           el('button', { class: 'ib', title: 'Теги', 'aria-label': 'Змінити теги', onclick: () => retag([x.bid]) }, '🏷')));
       });
@@ -107,6 +110,8 @@ const BANK = (() => {
     box.append(el('div', { class: 'mu' }, 'Завантаження…'));
     load().then(redraw);
     subs.add(redraw); TA.cleanup.push(() => subs.delete(redraw));
+    QSTAT.subs.add(draw); TA.cleanup.push(() => QSTAT.subs.delete(draw));
+    head.after(QSTAT.bankBar());
   }
   async function retag(bids) {
     const first = items[bids[0]] || {};
@@ -123,7 +128,7 @@ const BANK = (() => {
     let tid = sel.value, D = tid ? v[tid] : { title: 'Тест з банку', topic: '', qs: {}, order: [], created: SV() };
     if (!tid) tid = tdef().push().key;
     D.qs = D.qs || {}; D.order = D.order || [];
-    bids.forEach(b => { const c = copyQ(items[b].q); D.qs[c.id] = c; D.order.push(c.id) });
+    bids.forEach(b => { const c = copyQ(items[b].q, null, b); D.qs[c.id] = c; D.order.push(c.id) });
     await tdef(tid).update({ title: D.title, topic: D.topic || '', qs: D.qs, order: D.order, upd: SV(), created: D.created || SV() });
     toast(el('span', {}, 'Додано в «' + D.title + '». ', el('button', { class: 'g small', style: { color: '#fff', borderColor: '#fff' }, onclick: () => location.hash = '#edit/' + tid }, 'Відкрити')), 'ok', 6000);
   }
@@ -139,7 +144,7 @@ const BANK = (() => {
     const f = {}, chosen = new Set(), box = el('div', { class: 'list bkpick' }), cnt = el('span', { class: 'mu small grow' });
     return new Promise(res => {
       let done = false;
-      const ok = el('button', { disabled: true, onclick: () => { done = true; res([...chosen].filter(b => items[b]).map(b => copyQ(items[b].q))); m.close() } }, 'Вставити');
+      const ok = el('button', { disabled: true, onclick: () => { done = true; res([...chosen].filter(b => items[b]).map(b => copyQ(items[b].q, null, b))); m.close() } }, 'Вставити');
       const draw = () => {
         box.textContent = ''; const L = match(f);
         if (!L.length) box.append(el('div', { class: 'mu', style: { padding: '12px' } }, list().length ? 'Нічого не знайдено.' : 'Банк порожній. Збережіть питання кнопкою «📚» біля питання.'));
@@ -161,7 +166,7 @@ const BANK = (() => {
       const q = D.qs[id]; if (!q) return;
       if (q.t !== 'pool') { order.push(id); qs[id] = q; fixed.push(id); return }
       const L = match(q.f), ids = [];
-      L.forEach(x => { const c = copyQ(x.q, id + '_' + x.bid); qs[c.id] = c; order.push(c.id); ids.push(c.id) });
+      L.forEach(x => { const c = copyQ(x.q, id + '_' + x.bid, x.bid); qs[c.id] = c; order.push(c.id); ids.push(c.id) });
       if (ids.length) draw.push({ ids, n: Math.min(Math.max(1, +q.n || 1), ids.length) });
     });
     const pk = +((D.set || {}).pick || 0);

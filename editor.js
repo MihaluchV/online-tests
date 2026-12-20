@@ -47,6 +47,7 @@ function splitQ(q) {
   if (q.img) pub.img = q.img;
   if (q.partial != null) pub.partial = q.partial;
   if (+q.lim > 0) pub.lim = Math.round(+q.lim);
+  if (q.bsrc) pub.bsrc = q.bsrc;
   const hint = String(q.hint || '').trim();
   if (hint) { pub.hq = 1; if (q.hk != null && q.hk !== '') pub.hk = Math.max(0, Math.min(100, Math.round(+q.hk))) }
   const k = Object.assign({}, q.k || {});
@@ -225,7 +226,7 @@ async function editorView(tid) {
     D.order.forEach((id, i) => {
       const q = D.qs[id], bad = problems(q).length;
       const b = el('button', { class: 'qli' + (id === sel ? ' on' : '') + (bad ? ' bad' : ''), draggable: 'true', title: bad ? 'Є що виправити' : '', onclick: () => { sel = id; drawList(); drawForm() } },
-        el('span', { class: 'qn2' }, String(i + 1)), el('span', { 'aria-hidden': 'true' }, QTYPES[q.t].i), el('span', { class: 'qt' }, qPlain(q) || el('i', { class: 'mu' }, 'порожнє питання')));
+        el('span', { class: 'qn2' }, String(i + 1)), el('span', { 'aria-hidden': 'true' }, QTYPES[q.t].i), el('span', { class: 'qt' }, qPlain(q) || el('i', { class: 'mu' }, 'порожнє питання')), QSTAT.badge(QSTAT.forTest(tid, id), true));
       b.ondragstart = e => { e.dataTransfer.setData('text/plain', id); e.dataTransfer.effectAllowed = 'move' };
       b.ondragover = e => { e.preventDefault(); b.classList.add('dragover') }; b.ondragleave = () => b.classList.remove('dragover');
       b.ondrop = e => { e.preventDefault(); b.classList.remove('dragover'); const from = e.dataTransfer.getData('text/plain'); if (!from || from === id) return; D.order.splice(D.order.indexOf(from), 1); D.order.splice(D.order.indexOf(id), 0, from); saveOrder() };
@@ -274,7 +275,7 @@ async function editorView(tid) {
       el('b', { style: { fontSize: '18px' } }, 'Питання ' + (i + 1)), typeSel, el('div', { class: 'grow' }),
       el('button', { class: 'ib', title: 'Вище', disabled: i === 0, onclick: () => { D.order.splice(i, 1); D.order.splice(i - 1, 0, q.id); saveOrder(); drawForm() } }, '▲'),
       el('button', { class: 'ib', title: 'Нижче', disabled: i === D.order.length - 1, onclick: () => { D.order.splice(i, 1); D.order.splice(i + 1, 0, q.id); saveOrder(); drawForm() } }, '▼'),
-      q.t !== 'pool' ? el('button', { class: 'ib', title: 'Зберегти копію в банк питань', 'aria-label': 'Зберегти в банк', onclick: async () => { await BANK.load(); const t = await BANK.tagsModal('Зберегти в банк питань', { topic: D.topic || '' }, '📚 Зберегти'); if (!t) return; try { await BANK.save(q, t, D.title || ''); toast('Збережено в банк', 'ok') } catch (e) { toast(AE(e), 'err') } } }, '📚') : '',
+      q.t !== 'pool' ? el('button', { class: 'ib', title: 'Зберегти копію в банк питань', 'aria-label': 'Зберегти в банк', onclick: async () => { await BANK.load(); const t = await BANK.tagsModal('Зберегти в банк питань', { topic: D.topic || '' }, '📚 Зберегти'); if (!t) return; try { const bid = await BANK.save(q, t, D.title || ''); if (bid && !q.bsrc) { q.bsrc = bid; saveQ(q, true) } toast('Збережено в банк', 'ok') } catch (e) { toast(AE(e), 'err') } } }, '📚') : '',
       el('button', { class: 'ib', title: 'Дублювати', onclick: () => { const c = JSON.parse(JSON.stringify(q)); c.id = newId('q'); D.qs[c.id] = c; D.order.splice(i + 1, 0, c.id); sel = c.id; saveQ(c, true); saveOrder(); drawForm() } }, '⧉'),
       el('button', {
         class: 'ib', title: 'Видалити', onclick: async () => {
@@ -317,6 +318,7 @@ async function editorView(tid) {
   }
 
   drawList(); drawForm();
+  QSTAT.load(); const qsUpd = () => drawList(); QSTAT.subs.add(qsUpd); TA.cleanup.push(() => QSTAT.subs.delete(qsUpd));
   // підказки для папок
   const fl = el('datalist', { id: 'folders' }); mainEl.append(fl);
   tdef().once('value').then(s => { const v = s.val() || {}; [...new Set(Object.values(v).map(t => t.folder).filter(Boolean))].forEach(f => fl.append(el('option', { value: f }))) });
