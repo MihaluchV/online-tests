@@ -390,6 +390,22 @@ const IX = (() => {
     return { el: wrap, set(v) { val = Object.assign({}, v || {}); paint() } };
   }
 
+  /* ======================= 16. Обчислювана задача ======================= */
+  function calc(q, ctx) {
+    const inp = el('input', { type: 'text', inputmode: 'decimal', class: 'snum calcin', disabled: ctx.ro, autocomplete: 'off', 'aria-label': 'Відповідь числом', placeholder: 'число' });
+    inp.value = ctx.value == null ? '' : String(ctx.value).replace('.', ',');
+    const err = el('span', { class: 'mu small' });
+    const emit = () => { const t = inp.value.trim(); err.textContent = t && isNaN(GR.num(t)) ? 'Введіть число (дробову частину — через кому)' : ''; ctx.onChange && ctx.onChange(t === '' ? null : t) };
+    inp.oninput = emit;
+    const wrap = el('div', { class: 'ixcalc' }, el('div', { class: 'srow' }, el('span', {}, 'Відповідь:'), inp, q.unit ? el('span', { class: 'mu' }, q.unit) : '', err),
+      q.dp != null && q.dp !== '' && !ctx.ro ? el('div', { class: 'mu small', style: { marginTop: '6px' } }, +q.dp ? 'Округліть до ' + q.dp + ' ' + (+q.dp === 1 ? 'знака' : 'знаків') + ' після коми.' : 'Відповідь — ціле число (округліть).') : '');
+    if (ctx.key && ctx.key.f) {
+      let c = null; try { c = GR.calcAnswer(ctx.key, GR.calcVals(q, ctx.seed)) } catch (e) { }
+      wrap.append(el('div', { class: 'keyline' }, '✓ Правильно: ' + (c == null ? '?' : String(c).replace('.', ',')) + (q.unit ? ' ' + q.unit : '')));
+    }
+    return { el: wrap, set(v) { if (document.activeElement !== inp) inp.value = v == null ? '' : String(v).replace('.', ',') } };
+  }
+
   /* ---------- відповідь і ключ текстом (кабінет, журнал, перегляд учнем) ---------- */
   const cellName = (q, id) => { const m = /^r(\d+)c(\d+)$/.exec(id) || [0, 0, 0], r = +m[1], c = +m[2], cl = q.cells || {}; const ch = q.hr && cl['r0c' + c] && cl['r0c' + c].s, rh = q.hc && cl['r' + r + 'c0'] && cl['r' + r + 'c0'].s; return (rh || 'Р' + (r + 1)) + ' × ' + (ch || 'К' + (c + 1)) };
   const show = (q, x) => fmtNum(+x) + (q.unit ? ' ' + q.unit : '');
@@ -407,10 +423,11 @@ const IX = (() => {
       case 'area': if (q.mode === 'pin') { const n = [].concat(v).length; return '📍 ' + n + ' ' + (n === 1 ? 'позначка' : n < 5 ? 'позначки' : 'позначок') }
         return [].concat(v).map(id => { const i = (q.regs || []).findIndex(r => r.id === id); return i < 0 ? '?' : ((q.regs[i].n) || 'Область ' + (i + 1)) }).join(', ');
       case 'lbl': return (q.zones || []).map((z, i) => (i + 1) + ': ' + ((q.labels.find(l => l.id === v[z.id]) || {}).t || '—')).join('; ');
+      case 'calc': return String(v).replace('.', ',') + (q.unit ? ' ' + q.unit : '');
     }
     return null;
   }
-  function keyText(q, k) {
+  function keyText(q, k, seed) {
     switch (q.t) {
       case 'cls': return ansText(q, k.g || {});
       case 'tbl': return Object.keys(k.c || {}).map(id => cellName(q, id) + ': ' + cellKey(k.c[id])).join('; ');
@@ -418,6 +435,11 @@ const IX = (() => {
       case 'sld': return (k.v == null ? '?' : ansText(q, k.v)) + (k.tol ? ' (± ' + fmtNum(k.tol) + ')' : '');
       case 'area': return q.mode === 'pin' ? [].concat(k.r || []).map((r, i) => r.n || 'Місце ' + (i + 1)).join(', ') : ansText(q, k.c || []);
       case 'lbl': return ansText(q, k.z || {});
+      case 'calc': {
+        let c = null; if (seed != null) try { c = GR.calcAnswer(k, GR.calcVals(q, seed)) } catch (e) { }
+        const vals = seed != null ? GR.calcVals(q, seed) : null;
+        return (c != null ? String(c).replace('.', ',') + (q.unit ? ' ' + q.unit : '') + ' · ' : '') + 'формула ' + k.f + (vals ? ' при ' + Object.keys(vals).map(n => n + ' = ' + fmtNum(vals[n])).join(', ') : '') + (k.tol ? ' (± ' + fmtNum(k.tol) + ')' : '');
+      }
     }
     return null;
   }
@@ -452,6 +474,6 @@ const IX = (() => {
     return el('div', {}, box, el('div', { class: 'mu small', style: { marginTop: '6px' } }, 'Позначок: ' + n + ' · у правильних місцях: ' + hit + ' (зелені)'));
   }
 
-  const render = { cls, tbl, sel, sld, area, lbl };
+  const render = { cls, tbl, sel, sld, area, lbl, calc };
   return { render, ansText, keyText, items, choices, heat, draggable, picBox, shapeEl, center, svg, ptFrom };
 })();

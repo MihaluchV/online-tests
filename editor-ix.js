@@ -31,8 +31,27 @@ const EX = (() => {
     sel(q) { q.src = ''; q.mode = 'w'; q.code = false; q.k = { pen: 1 } },
     sld(q) { q.min = 0; q.max = 100; q.step = 1; q.unit = ''; q.range = false; q.k = { v: 50, tol: 0, tol2: 0, f2: 0.5 } },
     area(q) { q.pic = ''; q.mode = 'show'; q.regs = []; q.k = { pen: 1 } },
-    lbl(q) { q.pic = ''; q.zones = []; q.extra = [] }
+    lbl(q) { q.pic = ''; q.zones = []; q.extra = [] },
+    calc(q) { q.text = 'Швидкість автомобіля {v} км/год. Яку відстань (км) він проїде за {t} год?'; q.vars = [{ n: 'v', min: 40, max: 90, step: 5 }, { n: 't', min: 1, max: 4, step: 0.5 }]; q.unit = 'км'; q.k = { f: 'v*t', dp: 1, tol: 0, tp: 0, tol2: 0, f2: 0.5 } },
+    pool(q) { q.text = ''; q.n = 3; q.f = { cls: '', topic: '', diff: '', type: '' } }
   };
+  /* перевірка формули на багатьох наборах чисел: повертає {n, errs:[{msg, vals}], ex:{vals, r}} */
+  function checkCalc(q) {
+    const V = (q.vars || []).filter(v => v && v.n), out = { n: 0, errs: [], ex: null };
+    const levels = V.map(v => { const mn = +v.min, mx = +v.max, st = +v.step > 0 ? +v.step : 1, c = Math.floor((mx - mn) / st + 1e-9) + 1; return { v, mn, st, c: Math.max(1, c) } });
+    const total = levels.reduce((p, l) => p * l.c, 1);
+    const at = idx => { const o = {}; levels.forEach((l, i) => { o[l.v.n] = +(l.mn + idx[i] * l.st).toFixed(10) }); return o };
+    const sets = [];
+    if (total <= 3000) { const idx = levels.map(() => 0); for (let k = 0; k < total; k++) { sets.push(at(idx)); for (let i = 0; i < idx.length; i++) { if (++idx[i] < levels[i].c) break; idx[i] = 0 } } }
+    else { const r = GR.rng('chk' + q.id); sets.push(at(levels.map(() => 0)), at(levels.map(l => l.c - 1))); for (let k = 0; k < 1500; k++) sets.push(at(levels.map(l => Math.floor(r() * l.c)))) }
+    sets.forEach(vals => {
+      out.n++;
+      try { const r = GR.calcAnswer(q.k, vals); if (!out.ex) out.ex = { vals, r } }
+      catch (e) { if (out.errs.length < 50) out.errs.push({ msg: e.message, vals }) }
+    });
+    out.total = total;
+    return out;
+  }
 
   function split(q, pub, k) {
     switch (q.t) {
@@ -76,6 +95,13 @@ const EX = (() => {
         k.pen = q.k && q.k.pen != null ? +q.k.pen : 1;
         if (pub.mode === 'pin') { pub.max = Math.max(ok.length, +q.max || 0) || 1; k.r = ok.map(geo) }
         else { pub.regs = R.map(geo); if (ok.length === 1) pub.one = true; k.c = ok.map(r => r.id) }
+        break;
+      }
+      case 'calc': {
+        pub.vars = (q.vars || []).filter(v => v && v.n).map(v => ({ n: v.n, min: +v.min, max: +v.max, step: +v.step > 0 ? +v.step : 1 }));
+        if (q.unit) pub.unit = q.unit; if (q.k.dp !== '' && q.k.dp != null) pub.dp = +q.k.dp;
+        k.f = q.k.f; if (q.k.dp !== '' && q.k.dp != null) k.dp = +q.k.dp;
+        ['tol', 'tp', 'tol2', 'f2'].forEach(x => { if (q.k[x] != null && q.k[x] !== '') k[x] = +q.k[x] });
         break;
       }
       case 'lbl': {
@@ -136,6 +162,27 @@ const EX = (() => {
         if (q.mode !== 'pin' && (q.regs || []).length < 2) P.push('у режимі «показати області» потрібно щонайменше 2 області');
         break;
       }
+      case 'calc': {
+        const V = (q.vars || []).filter(v => v && v.n), names = V.map(v => v.n);
+        if (V.some(v => !/^[A-Za-z_\u0400-\u04FF][A-Za-z0-9_\u0400-\u04FF]*$/.test(v.n))) P.push('назва змінної: лише літери, цифри й _ (починається з літери)');
+        if (new Set(names).size !== names.length) P.push('дві змінні з однаковою назвою');
+        if (V.some(v => !(+v.max >= +v.min))) P.push('у змінної «до» менше за «від»');
+        if (V.some(v => !(+v.step > 0))) P.push('крок змінної має бути більшим за 0');
+        const used = (String(q.text || '').match(/\{([^}]+)\}/g) || []).map(x => x.slice(1, -1));
+        used.filter(n => !names.includes(n)).forEach(n => P.push('у тексті є {' + n + '}, але такої змінної немає'));
+        if (!String(q.k.f || '').trim()) { P.push('немає формули'); break }
+        let vs; try { vs = GR.exprVars(q.k.f) } catch (e) { P.push('формула: ' + e.message); break }
+        vs.filter(n => !names.includes(n)).forEach(n => P.push('у формулі є «' + n + '», але такої змінної немає'));
+        if (vs.some(n => !names.includes(n))) break;
+        const c = checkCalc(q);
+        if (c.errs.length) P.push('за деяких чисел формула дає помилку: ' + c.errs[0].msg + ' (напр. ' + Object.keys(c.errs[0].vals).map(n => n + ' = ' + fmtNum(c.errs[0].vals[n])).join(', ') + ')');
+        break;
+      }
+      case 'pool': {
+        if (!(+q.n >= 1)) P.push('вкажіть, скільки питань брати');
+        if (typeof BANK !== 'undefined' && BANK.ready) { const m = BANK.match(q.f).length; if (m < +q.n) P.push('у банку лише ' + m + ' підхожих питань, а треба ' + q.n) }
+        break;
+      }
       case 'lbl': {
         if (!q.pic) P.push('немає зображення');
         const z = (q.zones || []);
@@ -146,7 +193,7 @@ const EX = (() => {
     }
     return P;
   }
-  return { blank, split, problems, parseSel };
+  return { blank, split, problems, parseSel, checkCalc };
 })();
 
 /* ======================= редактори ======================= */
@@ -339,6 +386,46 @@ Object.assign(typeEditor, {
     };
     b.append(el('legend', {}, 'Зображення, зони й мітки'), ed.el, ex);
     drawEx();
+  }
+});
+
+Object.assign(typeEditor, {
+  calc(q, b, chg) {
+    const vbox = el('div'), fbox = el('div', { class: 'panel', style: { boxShadow: 'none', marginTop: '10px' } });
+    const drawVars = () => {
+      vbox.textContent = '';
+      q.vars.forEach((v, i) => {
+        const f = (k, ph, w) => { const x = el('input', { type: 'text', value: v[k] == null ? '' : String(v[k]).replace('.', ','), placeholder: ph, style: { width: w }, 'aria-label': ph }); x.oninput = () => { if (k === 'n') v.n = x.value.trim(); else { const n = GR.num(x.value); v[k] = isNaN(n) ? x.value : n } chg(); check() }; return x };
+        vbox.append(el('div', { class: 'opted' }, el('span', { class: 'mono' }, '{'), f('n', 'назва', '80px'), el('span', { class: 'mono' }, '}'), el('span', {}, 'від'), f('min', 'від', '80px'), el('span', {}, 'до'), f('max', 'до', '80px'), el('span', {}, 'крок'), f('step', 'крок', '70px'),
+          el('button', { class: 'ib', title: 'Видалити змінну', disabled: q.vars.length <= 1, onclick: () => { q.vars.splice(i, 1); chg(); drawVars(); check() } }, '✕')));
+      });
+      vbox.append(el('button', { class: 'g small', disabled: q.vars.length >= 8, onclick: () => { const used = q.vars.map(v => v.n); const n = 'abcdxyzmnpqrst'.split('').find(c => !used.includes(c)) || 'v' + q.vars.length; q.vars.push({ n, min: 1, max: 10, step: 1 }); chg(); drawVars(); check() } }, '＋ Змінна'));
+    };
+    const fx = el('input', { type: 'text', value: q.k.f || '', placeholder: 'наприклад: v*t або sqrt(a^2 + b^2)', class: 'mono', oninput: () => { q.k.f = fx.value; chg(); check() } });
+    const dp = el('select', { style: { width: 'auto' } }, el('option', { value: '' }, 'не округлювати'), [0, 1, 2, 3, 4].map(n => el('option', { value: n }, n ? n + ' ' + (n === 1 ? 'знак' : 'знаки') + ' після коми' : 'до цілого')));
+    dp.value = q.k.dp == null ? '' : String(q.k.dp); dp.onchange = () => { q.k.dp = dp.value === '' ? '' : +dp.value; chg(); check() };
+    const kn = (k, lbl, hint) => { const x = el('input', { type: 'text', inputmode: 'decimal', value: q.k[k] ? String(q.k[k]).replace('.', ',') : '', placeholder: '0', style: { width: '90px' } }); x.oninput = () => { const v = GR.num(x.value); q.k[k] = isNaN(v) ? 0 : Math.abs(v); chg() }; return el('label', { title: hint }, lbl, x) };
+    const f2 = el('select', { style: { width: 'auto' } }, ['0.25', '0.5', '0.75'].map(v => el('option', { value: v }, fmtNum(+v)))); f2.value = String(q.k.f2 == null ? 0.5 : q.k.f2); f2.onchange = () => { q.k.f2 = +f2.value; chg() };
+    const unit = el('input', { type: 'text', value: q.unit || '', placeholder: 'км, Кбайт, с…', style: { width: '140px' }, oninput: () => { q.unit = unit.value; chg() } });
+    const check = () => {
+      fbox.textContent = '';
+      const P = EX.problems(q, []);
+      let c = null; try { if (String(q.k.f || '').trim() && GR.exprVars(q.k.f).every(n => q.vars.some(v => v.n === n))) c = EX.checkCalc(q) } catch (e) { }
+      if (c && c.ex) {
+        const v = c.ex.vals;
+        fbox.append(el('div', {}, el('b', {}, 'Приклад: '), Object.keys(v).map(n => n + ' = ' + fmtNum(v[n])).join(', '), ' → відповідь ', el('b', { class: 'mono' }, String(c.ex.r).replace('.', ',')), q.unit ? ' ' + q.unit : ''),
+          el('div', { class: 'mu small' }, 'Учень побачить: ', GR.calcText(q, v)));
+        fbox.append(el('div', { class: c.errs.length ? 'err' : 'mu small', style: { marginTop: '6px' } }, c.errs.length ? '⚠ Перевірено ' + Math.min(c.n, c.total) + ' наборів чисел: помилок ' + c.errs.length + (c.errs.length >= 50 ? '+' : '') + '. Напр.: ' + c.errs[0].msg + ' при ' + Object.keys(c.errs[0].vals).map(n => n + ' = ' + fmtNum(c.errs[0].vals[n])).join(', ') + '. Змініть діапазони, щоб цього не траплялося.' : '✓ Перевірено ' + c.n + ' ' + (c.n < c.total ? 'випадкових ' : '') + 'наборів чисел' + (c.total > c.n ? ' (усього можливих ' + c.total + ')' : '') + ': формула рахується без помилок.'));
+      } else if (P.length) fbox.append(el('div', { class: 'err' }, P[0]));
+    };
+    b.append(el('legend', {}, 'Змінні (у тексті питання пишіть {назва})'), vbox,
+      el('label', { style: { marginTop: '10px' } }, 'Формула правильної відповіді', fx),
+      el('div', { class: 'mu small' }, 'Можна: + − * / ^ (степінь), // (ціла частина ділення), % (остача), дужки; sqrt, abs, round, floor, ceil, min, max, log, ln, lg, log2, exp, sin, cos, tan (радіани), сталі pi, e. Десяткова частина — через крапку: 0.5.'),
+      el('div', { class: 'row', style: { marginTop: '8px' } }, el('label', {}, 'Округлення', dp), el('label', {}, 'Одиниці', unit)),
+      el('div', { class: 'row' }, kn('tol', 'Допуск (±)', 'Абсолютний допуск'), kn('tp', 'або допуск (%)', 'Відносний допуск у відсотках від правильної відповіді'), kn('tol2', 'Розширений допуск (±)', 'Відповідь у цих межах — частина бала'), el('label', {}, 'Частка', f2)),
+      el('div', { class: 'mu small' }, 'Якщо задано округлення, відповідь у межах половини останнього знака зараховується (3,14 і 3,141 для 2 знаків).'),
+      fbox);
+    drawVars(); check();
   }
 });
 

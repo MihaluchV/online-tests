@@ -63,7 +63,7 @@ function Player(root, o) {
       el('span', { class: 'qno', 'aria-label': 'Питання ' + (st.i + 1) + ' з ' + N }, 'Питання ', el('b', {}, String(st.i + 1)), ' з ', el('b', {}, String(N))),
       el('span', { class: 'pts mono' }, fmtNum(pts) + ' ' + (pts === 1 ? 'бал' : pts > 1 && pts < 5 && pts % 1 === 0 ? 'бали' : 'балів')),
       teacherPace ? '' : flagB));
-    qbox.append(mdEl(q.text, 'qtext'));
+    qbox.append(mdEl(q.t === 'calc' ? GR.calcText(q, GR.calcVals(q, o.seed)) : q.text, 'qtext'));
     if (q.img) {
       const im = el('img', { src: q.img, alt: 'Зображення до питання', class: 'qimg', loading: 'eager', draggable: 'false' });
       im.onclick = () => zoom(q.img);

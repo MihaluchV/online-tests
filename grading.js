@@ -9,6 +9,7 @@
      sel (виділення)    → [idФрагмента, …]                   sld (шкала)   → число або [від, до]
      area (області)     → [idОбласті, …] або точки [[x%, y%], …] (режим «позначка»)
      lbl (мітки)        → {idЗони: idМітки}
+     calc (обчислюване) → число (у кожного учня свої числа: їх дає «зерно» спроби)
    Ключ (k) лежить окремо від питання й ніколи не потрапляє до учня. */
 var GR = (function () {
   'use strict';
@@ -91,6 +92,119 @@ var GR = (function () {
     }
     return false;
   }
+  /* ---------- відтворюваний випадковий генератор (зерно → ті самі числа в браузері й Apps Script) ---------- */
+  function rng(seed) {
+    var h = 1779033703 ^ String(seed).length, str = String(seed), i;
+    for (i = 0; i < str.length; i++) { h = Math.imul(h ^ str.charCodeAt(i), 3432918353); h = (h << 13) | (h >>> 19) }
+    h = Math.imul(h ^ (h >>> 16), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909); h ^= h >>> 16;
+    var a = h >>> 0;
+    return function () { a = (a + 0x6D2B79F5) | 0; var t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296 };
+  }
+  function shuffle(list, seed) {
+    var a = list.slice(), r = rng(seed), i, j, x;
+    for (i = a.length - 1; i > 0; i--) { j = Math.floor(r() * (i + 1)); x = a[i]; a[i] = a[j]; a[j] = x }
+    return a;
+  }
+  /* які питання дістались учневі: S.draw = [{ids:[…], n}] — з кожної групи n випадкових за зерном спроби */
+  function qset(S, seed) {
+    var order = arr(S && S.order), D = arr(S && S.draw), drop = {};
+    D.forEach(function (g, gi) {
+      if (!g) return;
+      var ids = arr(g.ids).filter(function (id) { return order.indexOf(id) >= 0 });
+      var n = Math.max(0, Math.min(+g.n || ids.length, ids.length));
+      shuffle(ids, String(seed) + '|d' + gi).slice(n).forEach(function (id) { drop[id] = 1 });
+    });
+    return order.filter(function (id) { return !drop[id] });
+  }
+
+  /* ---------- обчислювач формул без eval ----------
+     числа, змінні, + − × ÷ * / ^ ** % //, дужки, функції sqrt abs round floor ceil min max log ln lg log2 log10 exp pow sin cos tan, сталі pi, e */
+  var FN = {
+    sqrt: function (x) { if (x < 0) throw new Error('корінь з від’ємного числа'); return Math.sqrt(x) },
+    abs: Math.abs, floor: Math.floor, ceil: Math.ceil, exp: Math.exp, sin: Math.sin, cos: Math.cos, tan: Math.tan,
+    round: function (x, n) { var p = Math.pow(10, n || 0); return Math.sign(x) * Math.round(Math.abs(x) * p + 1e-9) / p },
+    min: function () { return Math.min.apply(null, arguments) }, max: function () { return Math.max.apply(null, arguments) },
+    log: function (x, b) { if (x <= 0) throw new Error('логарифм неплюсового числа'); return b == null ? Math.log(x) : Math.log(x) / Math.log(b) },
+    ln: function (x) { return FN.log(x) }, lg: function (x) { FN.log(x); return Math.log10 ? Math.log10(x) : Math.log(x) / Math.LN10 }, log10: function (x) { return FN.lg(x) }, log2: function (x) { FN.log(x); return Math.log2 ? Math.log2(x) : Math.log(x) / Math.LN2 },
+    pow: function (x, y) { return Math.pow(x, y) }
+  };
+  var CONST = { pi: Math.PI, e: Math.E };
+  function parseExpr(src) {
+    var s = String(src || '').replace(/×/g, '*').replace(/÷/g, '/').replace(/[−–]/g, '-').replace(/\*\*/g, '^'), p = 0;
+    function ws() { while (p < s.length && /\s/.test(s[p])) p++ }
+    function err(m) { throw new Error(m + (p < s.length ? ' (позиція ' + (p + 1) + ')' : '')) }
+    function peek(t) { ws(); return s.substr(p, t.length) === t }
+    function eat(t) { if (peek(t)) { p += t.length; return true } return false }
+    function add() { var n = mul(); for (;;) { if (eat('+')) n = ['+', n, mul()]; else if (peek('-')) { p++; n = ['-', n, mul()] } else return n } }
+    function mul() {
+      var n = un();
+      for (;;) {
+        if (eat('//')) n = ['//', n, un()]; else if (eat('*')) n = ['*', n, un()]; else if (eat('/')) n = ['/', n, un()]; else if (eat('%')) n = ['%', n, un()]; else return n;
+      }
+    }
+    function un() { if (eat('-')) return ['neg', un()]; if (eat('+')) return un(); return pw() }
+    function pw() { var b = prim(); if (eat('^')) return ['^', b, un()]; return b }
+    function prim() {
+      ws();
+      var m = /^(\d+\.?\d*|\.\d+)(e[-+]?\d+)?/i.exec(s.slice(p));
+      if (m) { p += m[0].length; return ['n', parseFloat(m[0])] }
+      m = /^[A-Za-z_\u0400-\u04FF][A-Za-z0-9_\u0400-\u04FF]*/.exec(s.slice(p));
+      if (m) {
+        p += m[0].length; var id = m[0];
+        if (eat('(')) {
+          if (!FN[id.toLowerCase()]) err('невідома функція «' + id + '»');
+          var args = []; if (!eat(')')) { do { args.push(add()) } while (eat(',') || eat(';')); if (!eat(')')) err('бракує «)»') }
+          return ['f', id.toLowerCase(), args];
+        }
+        return ['v', id];
+      }
+      if (eat('(')) { var n = add(); if (!eat(')')) err('бракує «)»'); return n }
+      err(p >= s.length ? 'формула обривається' : 'незрозумілий символ «' + s[p] + '»');
+    }
+    var tree = add(); ws(); if (p < s.length) err('зайвий символ «' + s[p] + '»');
+    return tree;
+  }
+  function evalTree(t, vars) {
+    switch (t[0]) {
+      case 'n': return t[1];
+      case 'v': if (vars && Object.prototype.hasOwnProperty.call(vars, t[1])) return +vars[t[1]]; if (CONST.hasOwnProperty(t[1].toLowerCase())) return CONST[t[1].toLowerCase()]; throw new Error('невідома змінна «' + t[1] + '»');
+      case 'neg': return -evalTree(t[1], vars);
+      case 'f': return FN[t[1]].apply(null, t[2].map(function (a) { return evalTree(a, vars) }));
+    }
+    var a = evalTree(t[1], vars), b = evalTree(t[2], vars);
+    switch (t[0]) {
+      case '+': return a + b; case '-': return a - b; case '*': return a * b; case '^': return Math.pow(a, b);
+      case '/': if (b === 0) throw new Error('ділення на нуль'); return a / b;
+      case '//': if (b === 0) throw new Error('ділення на нуль'); return Math.floor(a / b);
+      case '%': if (b === 0) throw new Error('ділення на нуль'); return a - b * Math.floor(a / b);
+    }
+    throw new Error('помилка формули');
+  }
+  /* обчислити формулу; кидає помилку з поясненням українською */
+  function expr(src, vars) {
+    var r = evalTree(parseExpr(src), vars);
+    if (typeof r !== 'number' || !isFinite(r)) throw new Error('результат не є числом');
+    return r;
+  }
+  function exprVars(src) { var out = []; (function walk(t) { if (t[0] === 'v' && !CONST.hasOwnProperty(t[1].toLowerCase()) && out.indexOf(t[1]) < 0) out.push(t[1]); if (t[0] === 'f') t[2].forEach(walk); else if (t.length === 3 && typeof t[1] === 'object') { walk(t[1]); walk(t[2]) } else if (t[0] === 'neg') walk(t[1]) })(parseExpr(src)); return out }
+  var dec = function (x) { var t = String(x); if (/e-/i.test(t)) return +t.split('e-')[1]; return t.indexOf('.') >= 0 ? t.split('.')[1].length : 0 };
+  /* числа обчислюваного питання для конкретної спроби */
+  function calcVals(q, seed) {
+    var r = rng(String(seed) + '|' + q.id), out = {};
+    arr(q.vars).forEach(function (vv) {
+      if (!vv || !vv.n) return;
+      var mn = +vv.min, mx = +vv.max, st = +vv.step > 0 ? +vv.step : 1;
+      if (!(mx >= mn)) { out[vv.n] = mn; return }
+      var cnt = Math.floor((mx - mn) / st + 1e-9) + 1, d = Math.max(dec(st), dec(mn));
+      out[vv.n] = +(mn + Math.floor(r() * cnt) * st).toFixed(d);
+    });
+    return out;
+  }
+  function calcAnswer(k, vals) { var x = expr(k.f, vals); return k.dp == null || k.dp === '' ? x : FN.round(x, +k.dp) }
+  function calcText(q, vals) {
+    return String(q.text || '').replace(/\{([A-Za-z_\u0400-\u04FF][A-Za-z0-9_\u0400-\u04FF]*)\}/g, function (m, n) { return n in vals ? String(vals[n]).replace('.', ',') : m });
+  }
+
   /* бал за одне число шкали: 1 у допуску, f2 у розширеному допуску */
   function near(x, v, k) {
     x = +x; v = +v; if (isNaN(x) || isNaN(v)) return 0;
@@ -108,8 +222,9 @@ var GR = (function () {
     return textOk(a, acc, cs, allNum && !isNaN(num(a)), ck.tol) || (allNum && textOk(a, acc, cs, false, 0));
   }
 
-  /* Частка правильності 0…1 для одного питання; null — відповіді немає або чекає ручної перевірки */
-  function frac(q, k, v, man) {
+  /* Частка правильності 0…1 для одного питання; null — відповіді немає або чекає ручної перевірки.
+     seed — зерно спроби (потрібне лише для обчислюваних питань) */
+  function frac(q, k, v, man, seed) {
     k = k || {};
     var t = q.t;
     if (t === 'essay') return man == null ? null : clamp01(+man);
@@ -143,6 +258,14 @@ var GR = (function () {
           else if (textOk(a, arr(gk.a), !!k.cs, false, 0)) hit++;
         });
         return hit / gids.length;
+      }
+      case 'calc': {
+        var c, x = num(v);
+        try { c = calcAnswer(k, calcVals(q, seed == null ? '' : seed)) } catch (e) { return 0 }
+        if (isNaN(x)) return 0;
+        var half = k.dp == null || k.dp === '' ? 0 : 0.5 * Math.pow(10, -(+k.dp));
+        var t1 = Math.max(Math.abs(+k.tol || 0), Math.abs(c) * Math.abs(+k.tp || 0) / 100, half);
+        return near(x, c, { tol: t1, tol2: +k.tol2 > t1 ? +k.tol2 : 0, f2: k.f2 });
       }
       case 'cls': {
         var cg = k.g || {}, cids = Object.keys(cg), cok = 0;
@@ -212,7 +335,7 @@ var GR = (function () {
       var q = qs[id]; if (!q) return;
       var a = ans && ans[id], v = a && typeof a === 'object' && !Array.isArray(a) && 'v' in a ? a.v : a;
       var m = man && man[id] != null ? man[id] : null;
-      var f = frac(q, keys && keys[id], v, m);
+      var f = frac(q, keys && keys[id], v, m, opt.seed);
       var st = status(q, f, v);
       var pts = q.pts == null ? 1 : +q.pts;
       var partial = q.partial == null ? opt.partial !== false : !!q.partial;
@@ -229,6 +352,6 @@ var GR = (function () {
     return res;
   }
 
-  return { norm: norm, num: num, inShape: inShape, isEmpty: isEmpty, frac: frac, status: status, attempt: attempt, grade12: grade12 };
+  return { rng: rng, shuffle: shuffle, qset: qset, expr: expr, exprVars: exprVars, parseExpr: parseExpr, calcVals: calcVals, calcAnswer: calcAnswer, calcText: calcText, norm: norm, num: num, inShape: inShape, isEmpty: isEmpty, frac: frac, status: status, attempt: attempt, grade12: grade12 };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = GR;

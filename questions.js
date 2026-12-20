@@ -199,7 +199,7 @@ const QV = (() => {
     return x != null ? x : JSON.stringify(v);
   }
   /* правильна відповідь текстом */
-  function keyText(q, k) {
+  function keyText(q, k, seed) {
     if (!k) return '';
     const ot = id => { const o = (q.opts || []).find(x => x.id === id); return o ? (o.t || '🖼 ' + (q.opts.indexOf(o) + 1)) : '?' };
     switch (q.t) {
@@ -211,7 +211,7 @@ const QV = (() => {
       case 'gaps': return (q.parts || []).filter(p => p.g).map((p, i) => { const g = (k.g || {})[p.g] || {}; return (i + 1) + ') ' + (g.sel ? g.c : [].concat(g.a || []).join(' / ')) }).join('; ');
       case 'essay': return k.sample || '(оцінює вчитель)';
     }
-    const x = typeof IX !== 'undefined' ? IX.keyText(q, k) : null;
+    const x = typeof IX !== 'undefined' ? IX.keyText(q, k, seed) : null;
     return x || '';
   }
   return { render, ansText, keyText };

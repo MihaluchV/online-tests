@@ -79,7 +79,7 @@ function splitQ(q) {
 /* ---------- перевірка питання перед запуском ---------- */
 function problems(q) {
   const P = [];
-  if (!String(q.text || '').trim() && q.t !== 'gaps') P.push('немає тексту питання');
+  if (!String(q.text || '').trim() && q.t !== 'gaps' && q.t !== 'pool') P.push('немає тексту питання');
   if (!(+q.pts > 0)) P.push('бали мають бути більше 0');
   const filled = (q.opts || []).filter(o => (o.t || '').trim() || o.img);
   switch (q.t) {
@@ -97,14 +97,14 @@ function problems(q) {
   }
   return P;
 }
-const qPlain = q => String(q.t === 'gaps' ? (q.src || '').replace(/\[\[([^\]]+)\]\]/g, '___') : (q.text || '')).replace(/[*`#>_]/g, '').replace(/\s+/g, ' ').trim();
+const qPlain = q => q.t === 'pool' ? 'Випадкові з банку: ' + (q.n || 1) + ' пит.' + ['cls', 'topic', 'type'].map(k => (q.f || {})[k] ? ' · ' + (k === 'type' ? (QTYPES[q.f.type] || {}).n : q.f[k]) : '').join('') + ((q.f || {}).diff ? ' · ' + BANK.DIFF[q.f.diff] : '') : String(q.t === 'gaps' ? (q.src || '').replace(/\[\[([^\]]+)\]\]/g, '___') : (q.text || '')).replace(/[*`#>_]/g, '').replace(/\s+/g, ' ').trim();
 
 /* ======================= список тестів ======================= */
 async function testsView() {
   const list = el('div', { class: 'list' }), q = el('input', { type: 'search', placeholder: 'Пошук за назвою або темою…', style: { maxWidth: '320px' } });
   const fsel = el('select', { style: { maxWidth: '220px' } });
   mainEl.append(el('div', { class: 'thead' }, el('h1', {}, 'Тести'),
-    el('button', { class: 'g', onclick: importTest }, '⬆ Імпорт JSON'), el('button', { onclick: createTest }, '＋ Новий тест')),
+    el('button', { class: 'g', title: 'Імпорт тесту з JSON або CSV (з попереднім переглядом)', onclick: () => IO.importFile() }, '⬆ Імпорт'), el('button', { class: 'g small', title: 'Шаблон CSV для типів «один», «кілька», «так/ні», «коротка»', onclick: () => IO.template() }, 'Шаблон CSV'), el('button', { onclick: createTest }, '＋ Новий тест')),
     el('div', { class: 'row', style: { marginBottom: '12px' } }, q, fsel), list);
   let all = {};
   const draw = () => {
@@ -127,7 +127,8 @@ async function testsView() {
   const moreMenu = (id, t) => {
     const m = modal(t.title || 'Тест', el('div', { class: 'list' },
       el('button', { class: 'g', onclick: async () => { m.close(); await copyTest(id) } }, '📋 Копіювати тест'),
-      el('button', { class: 'g', onclick: () => { m.close(); exportTest(id) } }, '⬇ Експорт JSON'),
+      el('button', { class: 'g', onclick: () => { m.close(); exportTest(id) } }, '⬇ Експорт JSON (повний тест)'),
+      el('button', { class: 'g', onclick: () => { m.close(); IO.exportCSV(id) } }, '⬇ Експорт CSV (типи 1–4, для Excel)'),
       el('button', { class: 'g', onclick: async () => { m.close(); await tdef(id + '/arch').set(t.arch ? null : true); toast(t.arch ? 'Тест повернено з архіву' : 'Тест переміщено в архів') } }, t.arch ? '↩ Повернути з архіву' : '🗄 В архів'),
       el('button', { class: 'g', style: { color: 'var(--bad)' }, onclick: async () => { m.close(); if (await ask('Видалити тест?', 'Тест «' + (t.title || '') + '» буде видалено назавжди. Запуски й результати збережуться.', 'Видалити', true)) { await tdef(id).remove(); toast('Тест видалено') } } }, '🗑 Видалити')));
   };
@@ -159,31 +160,7 @@ async function exportTest(id) {
   const a = el('a', { href: URL.createObjectURL(new Blob([JSON.stringify(out, null, 2)], { type: 'application/json' })), download: (t.title || 'test').replace(/[^\p{L}\p{N} _-]+/gu, '').trim().replace(/\s+/g, '_') + '.json' });
   document.body.append(a); a.click(); a.remove();
 }
-async function importTest() {
-  const inp = el('input', { type: 'file', accept: '.json,application/json', style: 'display:none' });
-  inp.onchange = async () => {
-    const f = inp.files[0]; inp.remove(); if (!f) return;
-    try {
-      const j = JSON.parse(await f.text());
-      const qsIn = Array.isArray(j) ? j : j.questions;
-      if (!Array.isArray(qsIn)) throw new Error('У файлі немає списку questions');
-      const qs = {}, order = [], errs = [];
-      qsIn.forEach((q, i) => {
-        if (!q || !QTYPES[q.t]) { errs.push('№' + (i + 1) + ': невідомий тип «' + (q && q.t) + '»'); return }
-        const b = blankQ(q.t), x = Object.assign(b, q, { id: newId('q') }); x.k = Object.assign({}, b.k, q.k || {});
-        const p = problems(x); if (p.length) errs.push('№' + (i + 1) + ': ' + p.join(', '));
-        qs[x.id] = x; order.push(x.id);
-      });
-      const ok = await ask('Імпорт тесту', el('div', {}, el('p', {}, 'Назва: ', el('b', {}, j.title || f.name), ' · питань: ' + order.length),
-        errs.length ? el('div', { class: 'banner warn' }, el('b', {}, 'Зауваження (питання все одно буде додано, виправте їх у редакторі):'), el('ul', { class: 'warnlist' }, errs.slice(0, 20).map(e => el('li', {}, e)))) : el('div', { class: 'banner ok' }, 'Помилок не знайдено.')), 'Імпортувати');
-      if (!ok) return;
-      const id = newId('t');
-      await tdef(id).set({ title: j.title || f.name.replace(/\.json$/i, ''), topic: j.topic || '', folder: j.folder || '', created: SV(), upd: SV(), set: Object.assign({}, DEF_SET, j.set || {}), qs, order });
-      location.hash = '#edit/' + id;
-    } catch (e) { toast('Не вдалося прочитати файл: ' + e.message, 'err', 8000) }
-  };
-  document.body.append(inp); inp.click();
-}
+function importTest() { IO.importFile() }
 
 /* ======================= редактор ======================= */
 async function editorView(tid) {
@@ -252,7 +229,13 @@ async function editorView(tid) {
         m.close(); const q = blankQ(t); const at = sel ? D.order.indexOf(sel) + 1 : D.order.length;
         D.order.splice(at, 0, q.id); D.qs[q.id] = q; sel = q.id; saveQ(q, true); saveOrder(); drawForm();
       }
-    }, el('span', { style: { width: '28px' } }, QTYPES[t].i), QTYPES[t].n))));
+    }, el('span', { style: { width: '28px' } }, QTYPES[t].i), QTYPES[t].n)),
+      el('hr', { style: { border: 0, borderTop: '1px solid var(--line)', margin: '6px 0' } }),
+      el('button', { class: 'g', style: { justifyContent: 'flex-start' }, onclick: async () => {
+        m.close(); const L = await BANK.pick(); if (!L || !L.length) return;
+        let at = sel ? D.order.indexOf(sel) + 1 : D.order.length;
+        L.forEach(q => { D.qs[q.id] = q; D.order.splice(at++, 0, q.id); saveQ(q, true) }); sel = L[L.length - 1].id; saveOrder(); drawForm(); toast('Вставлено з банку: ' + L.length, 'ok');
+      } }, el('span', { style: { width: '28px' } }, '📚'), 'Вставити з банку (копії вибраних питань)')));
   }
 
   function drawForm() {
@@ -281,6 +264,7 @@ async function editorView(tid) {
       el('b', { style: { fontSize: '18px' } }, 'Питання ' + (i + 1)), typeSel, el('div', { class: 'grow' }),
       el('button', { class: 'ib', title: 'Вище', disabled: i === 0, onclick: () => { D.order.splice(i, 1); D.order.splice(i - 1, 0, q.id); saveOrder(); drawForm() } }, '▲'),
       el('button', { class: 'ib', title: 'Нижче', disabled: i === D.order.length - 1, onclick: () => { D.order.splice(i, 1); D.order.splice(i + 1, 0, q.id); saveOrder(); drawForm() } }, '▼'),
+      q.t !== 'pool' ? el('button', { class: 'ib', title: 'Зберегти копію в банк питань', 'aria-label': 'Зберегти в банк', onclick: async () => { await BANK.load(); const t = await BANK.tagsModal('Зберегти в банк питань', { topic: D.topic || '' }, '📚 Зберегти'); if (!t) return; try { await BANK.save(q, t, D.title || ''); toast('Збережено в банк', 'ok') } catch (e) { toast(AE(e), 'err') } } }, '📚') : '',
       el('button', { class: 'ib', title: 'Дублювати', onclick: () => { const c = JSON.parse(JSON.stringify(q)); c.id = newId('q'); D.qs[c.id] = c; D.order.splice(i + 1, 0, c.id); sel = c.id; saveQ(c, true); saveOrder(); drawForm() } }, '⧉'),
       el('button', {
         class: 'ib', title: 'Видалити', onclick: async () => {
@@ -291,7 +275,7 @@ async function editorView(tid) {
         }
       }, '🗑')));
     // текст
-    if (q.t !== 'gaps') {
+    if (q.t !== 'gaps' && q.t !== 'pool') {
       const ta = el('textarea', { rows: 4, placeholder: 'Текст питання. **жирний**, *курсив*, `код`, блок коду між ```', oninput: () => { q.text = ta.value; chg() } });
       ta.value = q.text || '';
       const pic = q.t === 'area' || q.t === 'lbl';   // у цих типах зображення задається в самому редакторі типу
@@ -304,6 +288,7 @@ async function editorView(tid) {
     form.append(body);
     typeEditor[q.t](q, body, chg, tid);
     // спільне
+    if (q.t === 'pool') { form.append(probBox); showProb(); return }
     const ex = el('textarea', { rows: 2, placeholder: 'Необов’язково: пояснення, яке учень побачить разом із правильною відповіддю', oninput: () => { q.expl = ex.value; if (!q.expl) delete q.expl; chg() } });
     ex.value = q.expl || '';
     form.append(el('div', { class: 'grid2' }, el('label', {}, 'Бали', pts), el('label', {}, 'Часткові бали', partial)), el('label', {}, 'Пояснення', ex), probBox);
@@ -442,6 +427,7 @@ function settingsModal(D, save, launch) {
   lim.oninput = () => { s.limit = Math.max(0, Math.round(+lim.value || 0)) * 60 };
   const fxN = el('input', { type: 'number', min: '1', max: '20', value: s.fxN || 3, style: { width: '90px' } }); fxN.oninput = () => { s.fxN = Math.max(1, +fxN.value || 3) };
   const fxMin = el('input', { type: 'number', min: '0', max: '30', step: '0.5', value: (s.fxMin == null ? 1500 : s.fxMin) / 1000, style: { width: '90px' } }); fxMin.oninput = () => { s.fxMin = Math.round((+fxMin.value || 0) * 1000) };
+  const pick = el('input', { type: 'number', min: '0', max: '200', value: s.pick || 0, style: { width: '110px' } }); pick.oninput = () => { s.pick = Math.max(0, Math.round(+pick.value || 0)) };
   const desc = el('textarea', { rows: 3, placeholder: 'Інструкція для учня перед початком (необов’язково)' }); desc.value = s.desc || ''; desc.oninput = () => { s.desc = desc.value };
   const fxNRow = el('label', {}, 'Кількість виходів N', fxN), backRow = chk('back', 'Можна повертатися до попередніх питань і змінювати відповіді');
   const vis = () => { fxNRow.style.display = ['lock', 'submit'].includes(s.fx) ? '' : 'none'; backRow.style.display = s.pace === 'teacher' ? 'none' : '' };
@@ -449,7 +435,9 @@ function settingsModal(D, save, launch) {
     el('div', { class: 'fieldset' }, el('legend', {}, 'Хід тесту'),
       el('label', {}, 'Темп', sel('pace', [['free', 'Вільний: кожен у своєму темпі'], ['teacher', 'За вчителем: питання відкриваю я, по одному']])),
       backRow, chk('shufQ', 'Перемішувати питання (у кожного учня свій порядок)'), chk('shufO', 'Перемішувати варіанти відповідей'),
-      el('label', {}, 'Ліміт часу на тест, хв (0 — без обмеження)', lim)),
+      el('label', {}, 'Ліміт часу на тест, хв (0 — без обмеження)', lim),
+      el('label', {}, 'Вибірка: скільки випадкових питань тесту давати кожному учневі (0 — усі)', pick),
+      el('div', { class: 'mu small' }, 'Пункти «🎲 Випадкові з банку» додаються до вибірки окремо.')),
     el('div', { class: 'fieldset' }, el('legend', {}, 'Оцінювання'),
       chk('partial', 'Часткові бали (за частково правильну відповідь)'),
       el('label', {}, 'Що бачить учень після здачі', sel('show', [['none', 'Нічого'], ['score', 'Бал і оцінку'], ['marks', '+ які питання правильні, які ні'], ['keys', '+ правильні відповіді й пояснення']])),
@@ -471,7 +459,9 @@ function settingsModal(D, save, launch) {
 }
 
 /* ---------- «Пройти як учень»: локальний прогін без запису результатів ---------- */
-function previewModal(D) {
+async function previewModal(D0) {
+  const X = await BANK.expand(D0), D = Object.assign({}, D0, { qs: X.qs, order: X.order });
+  const seed = 'pv' + Date.now(), mine = GR.qset({ order: X.order, draw: X.draw }, seed);
   const qs = {}, keys = {};
   D.order.forEach(id => { const { pub, key } = splitQ(D.qs[id]); if (pub.img) pub.img = IMG.src(pub.img); if (pub.pic) pub.pic = IMG.src(pub.pic); (pub.opts || []).concat(pub.cards || []).forEach(o => { if (o.img) o.img = IMG.src(o.img) }); qs[id] = pub; keys[id] = key });
   if (!D.order.length) return toast('У тесті ще немає питань');
@@ -484,11 +474,11 @@ function previewModal(D) {
   frame.style.cssText = 'margin:0 auto;border:1px solid var(--line);border-radius:12px;overflow:hidden;max-width:100%;transition:max-width .2s';
   const s = D.set || {};
   p = Player(frame, {
-    title: D.title, who: 'Перегляд', qs, order: s.shufQ === false ? D.order : shuffled(D.order, 'pv' + Date.now()), seed: 'pv' + Date.now(), shuffleOpts: s.shufO !== false,
+    title: D.title, who: 'Перегляд', qs, order: s.shufQ === false ? mine : shuffled(mine, seed + '|Q'), seed, shuffleOpts: s.shufO !== false,
     deadline: () => 0, onAnswer() { },
     onSubmit() {
       p.finish();
-      const r = GR.attempt(qs, D.order, keys, p.answers(), null, { partial: s.partial !== false });
+      const r = GR.attempt(qs, mine, keys, p.answers(), null, { partial: s.partial !== false, seed });
       res.textContent = '';
       res.append(el('div', { class: 'banner ok' }, el('b', {}, 'Результат: ' + fmtNum(r.sc) + ' з ' + fmtNum(r.mx) + ' (' + fmtNum(r.pct) + ' %) → оцінка ' + r.gr + (r.pend ? ' (без розгорнутих відповідей)' : '')),
         el('div', { class: 'cnts' }, ['ok', 'part', 'bad', 'none', 'pend'].map(k => el('span', { class: 'chip st-' + k }, ST_SYM[k] + ' ' + ST_LBL[k] + ': ' + r.cnt[k])))));

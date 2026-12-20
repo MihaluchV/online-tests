@@ -160,7 +160,7 @@
     return new Promise(res => {
       const st = S.set || {}, att = st.att || 1;
       const rules = [
-        'Питань: ' + (S.order || []).length + (st.limit ? ' · на спробу: ' + Math.round(st.limit / 60) + ' хв (таймер іде, навіть якщо закрити сторінку)' : ' · без обмеження часу'),
+        'Питань: ' + GR.qset(S, 'n').length + (st.limit ? ' · на спробу: ' + Math.round(st.limit / 60) + ' хв (таймер іде, навіть якщо закрити сторінку)' : ' · без обмеження часу'),
         S.closesAt ? 'Тест відкритий до ' + fmtDT(S.closesAt) + '.' : '',
         'Спроб: ' + (att >= 10 ? 'без обмеження' : att) + (last ? ' · використано: ' + last : '') + (att > 1 ? ' · у журнал іде ' + ({ best: 'найкраща', last: 'остання', avg: 'середня' })[st.keep || 'best'] : ''),
         st.back === false ? 'Повертатися до попередніх питань не можна.' : 'Між питаннями можна переходити вільно.',
@@ -240,7 +240,7 @@
       if (started || !A) return;
       const st = S.set || {};
       const rules = [
-        'Питань: ' + (S.order || []).length + (st.limit ? ' · час: ' + Math.round(st.limit / 60) + ' хв' : ' · без обмеження часу'),
+        'Питань: ' + GR.qset(S, 'n').length + (st.limit ? ' · час: ' + Math.round(st.limit / 60) + ' хв' : ' · без обмеження часу'),
         st.pace === 'teacher' ? 'Питання відкриває вчитель, по одному для всіх.' : (st.back === false ? 'Повертатися до попередніх питань не можна.' : 'Між питаннями можна переходити вільно.'),
         st.fx && st.fx !== 'off' ? 'Виходи зі сторінки тесту (інша вкладка, застосунок, вікно) фіксуються, і вчитель їх бачить.' : '',
         st.fx === 'lock' ? 'Після ' + (st.fxN || 3) + ' виходів тест блокується до рішення вчителя.' : '',
@@ -264,7 +264,7 @@
           el('p', {}, 'Для цього тесту потрібен повноекранний режим. Вихід із нього рахується як вихід зі сторінки.'),
           el('button', { class: 'wide', onclick: () => { const d = document.documentElement; const f = d.requestFullscreen || d.webkitRequestFullscreen; try { const p = f && f.call(d); (p && p.then ? p : Promise.resolve()).finally(r) } catch (e) { r() } } }, '⛶ Почати тест'))));
       }
-      const order = st.pace === 'teacher' || st.shufQ === false ? S.order.slice() : shuffled(S.order, A.seed + '|Q');
+      const mine = GR.qset(S, A.seed), order = st.pace === 'teacher' || st.shufQ === false ? mine : shuffled(mine, A.seed + '|Q');
       builtSeed = A.seed;
       clear();
       const root = el('div', { class: 'proot' }); $app.append(root);
@@ -381,16 +381,15 @@
           f.cnt ? el('div', { class: 'cnts' }, ['ok', 'part', 'bad', 'none'].map(k => el('span', { class: 'chip st-' + k }, ST_SYM[k] + ' ' + (f.cnt[k] || 0)))) : '',
           f.pend ? el('div', { class: 'mu small' }, '* попередня: частину відповідей ще перевіряє вчитель') : '')));
       if (f.lvl === 'marks' || f.lvl === 'keys') {
-        const ord = S.order || Object.keys(S.qs || {});
         const list = el('div', { class: 'review' });
-        T('att/' + SID + '/' + UID + '/' + n + '/ans').once('value').then(a => {
-          const ans = a.val() || {};
+        T('att/' + SID + '/' + UID + '/' + n).once('value').then(a => {
+          const A0 = a.val() || {}, ans = A0.ans || {}, ord = GR.qset(S, A0.seed);
           ord.forEach((id, i) => {
             const q = S.qs[id]; if (!q) return;
             const stt = (f.q || {})[id] || 'none';
             const card = el('div', { class: 'rq st-' + stt }, el('div', { class: 'qtop' }, el('span', { class: 'qno' }, 'Питання ', el('b', {}, String(i + 1))), el('span', { class: 'chip st-' + stt }, ST_SYM[stt] + ' ' + ST_LBL[stt])),
-              mdEl(q.text, 'qtext'), q.img ? el('img', { src: q.img, class: 'qimg', alt: '' }) : '');
-            if (f.lvl === 'keys') card.append(QV.render(q, { value: ans[id] && ans[id].v, ro: true, seed: 'r', shuffle: false, key: (f.k || {})[id] }).el);
+              mdEl(q.t === 'calc' ? GR.calcText(q, GR.calcVals(q, A0.seed)) : q.text, 'qtext'), q.img ? el('img', { src: q.img, class: 'qimg', alt: '' }) : '');
+            if (f.lvl === 'keys') card.append(QV.render(q, { value: ans[id] && ans[id].v, ro: true, seed: A0.seed || 'r', shuffle: false, key: (f.k || {})[id] }).el);
             else card.append(el('div', { class: 'mu' }, 'Ваша відповідь: ', el('b', {}, QV.ansText(q, ans[id] && ans[id].v))));
             if (f.lvl === 'keys' && f.ex && f.ex[id]) card.append(el('div', { class: 'expl' }, '💡 ', f.ex[id]));
             list.append(card);

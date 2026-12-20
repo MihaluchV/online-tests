@@ -2,6 +2,9 @@
 async function launchDialog(tid) {
   const D = (await tdef(tid).once('value')).val();
   if (!D || !(D.order || []).length) return toast('У тесті немає питань');
+  D.qs = D.qs || {};
+  const hasDraw = D.order.some(id => D.qs[id] && D.qs[id].t === 'pool') || +((D.set || {}).pick || 0) > 0;
+  if (hasDraw) await BANK.load();
   const bad = D.order.map((id, i) => problems(D.qs[id]).length ? i + 1 : 0).filter(Boolean);
   const cls = Object.keys(TA.classes).map(k => ({ k, name: TA.classes[k].name || k, n: Object.keys(TA.classes[k].roster || {}).length })).sort((a, b) => a.name.localeCompare(b.name, 'uk', { numeric: true }));
   const csel = el('select', {}, cls.length ? cls.map(c => el('option', { value: c.k }, c.name + ' (' + c.n + ' уч.)')) : el('option', { value: '' }, 'Класів немає — створіть клас у Клас-коді'));
@@ -34,6 +37,7 @@ async function launchDialog(tid) {
     bad.length ? el('div', { class: 'banner warn' }, '⚠ Є що виправити в питаннях: ' + bad.join(', ') + '. Можна запускати, але перевірте ці питання.') : '',
     el('label', {}, 'Клас', csel), el('label', {}, 'Режим', mode), winBox,
     el('div', { class: 'fieldset' }, el('legend', {}, 'Налаштування'), sumEl, el('button', { class: 'g small', style: { marginTop: '8px' }, onclick: async () => { const s = await settingsModal({ set: S }, null, true); if (s) { S = s; sumUpd() } } }, '⚙ Змінити для цього запуску')),
+    hasDraw ? el('p', { class: 'mu small' }, '🎲 У тесті є випадкова вибірка: кожен учень отримає свій набір питань. Темп «за вчителем» для такого тесту недоступний — буде вільний.') : '',
     el('p', { class: 'mu small' }, 'Після створення учні зможуть зайти за кодом і чекатимуть у лобі, доки ви не натиснете «Старт».'), err);
   const m = modal('Запуск: ' + (D.title || ''), body, { cls: 'mid', foot: [el('button', { class: 'g', onclick: () => m.close() }, 'Скасувати'), go] });
   go.onclick = async () => {
@@ -62,18 +66,19 @@ async function createSession(tid, D, cid, mode, S, W) {
   for (let i = 0; i < 12; i++) { const c = genCode(); if (!(await T('codes/' + c).once('value')).exists()) { code = c; break } }
   if (!code) throw new Error('Не вдалося підібрати вільний код, спробуйте ще раз');
   const sid = T('sessions').push().key;
-  const qs = {}, keys = {}, order = D.order.filter(id => D.qs[id]);
-  order.forEach(id => { const { pub, key } = splitQ(D.qs[id]); qs[id] = pub; keys[id] = key });
-  const set = Object.assign({}, S); if (set.pace === 'teacher') set.shufQ = false;
+  const X = await BANK.expand(D);
+  const qs = {}, keys = {}, order = X.order.filter(id => X.qs[id]);
+  order.forEach(id => { const { pub, key } = splitQ(X.qs[id]); qs[id] = pub; keys[id] = key });
+  const set = Object.assign({}, S); if (X.draw.length) set.pace = 'free'; if (set.pace === 'teacher') set.shufQ = false;
   if (mode === 'live') set.att = 1;
   if (mode === 'window') { set.att = W.att; set.keep = W.keep; set.tg = W.tg; set.pace = 'free'; set.instant = false; if (set.fx === 'lock') set.fx = 'warn' }
   const clsName = (TA.classes[cid] && TA.classes[cid].name) || '';
   const u = {};
-  u['tests/sessions/' + sid] = { o: TA.uid, tid, code, title: D.title || 'Тест', topic: D.topic || '', cls: cid, clsName, mode, state: mode === 'window' ? 'run' : 'lobby', set, qs, order, created: SV(), endAt: 0, cq: 0 };
+  u['tests/sessions/' + sid] = { o: TA.uid, tid, code, title: D.title || 'Тест', topic: D.topic || '', cls: cid, clsName, mode, state: mode === 'window' ? 'run' : 'lobby', set, qs, order, draw: X.draw.length ? X.draw : null, created: SV(), endAt: 0, cq: 0 };
   if (mode === 'window') { u['tests/sessions/' + sid].opensAt = W.opensAt; u['tests/sessions/' + sid].closesAt = W.closesAt; u['tests/win/' + sid] = { o: TA.uid, c: W.closesAt } }
   u['tests/skeys/' + sid] = { o: TA.uid, k: keys };
   u['tests/codes/' + code] = { s: sid, o: TA.uid };
-  u['tests/my/' + TA.uid + '/' + sid] = { title: D.title || 'Тест', topic: D.topic || '', cls: clsName, cid, mode, state: mode === 'window' ? 'run' : 'lobby', code, created: SV(), tid, n: order.length, opensAt: W ? W.opensAt : null, closesAt: W ? W.closesAt : null };
+  u['tests/my/' + TA.uid + '/' + sid] = { title: D.title || 'Тест', topic: D.topic || '', cls: clsName, cid, mode, state: mode === 'window' ? 'run' : 'lobby', code, created: SV(), tid, n: GR.qset({ order, draw: X.draw }, 'n').length, opensAt: W ? W.opensAt : null, closesAt: W ? W.closesAt : null };
   await db.ref().update(u);
   return sid;
 }

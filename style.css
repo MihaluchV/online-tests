@@ -413,3 +413,15 @@ table.mt { border-collapse: separate; border-spacing: 0; width: 100%; font-size:
   .seltext { font-size: 16px; padding: 10px }
 }
 @media (max-width: 360px) { .cgroups { grid-template-columns: 1fr } }
+
+/* ===== етап 4: банк, імпорт, обчислювані, порівняння ===== */
+.tablewrap { overflow: auto; border: 1px solid var(--line); border-radius: var(--r); margin-top: 10px }
+.iotbl td { vertical-align: top; font-size: 14px } .iotbl tr.iobad td { background: var(--bad-bg) }
+.bkf { gap: 8px; margin-bottom: 6px } .bkitem { align-items: center; gap: 10px } .bkitem input[type=checkbox] { width: 20px; height: 20px; flex: 0 0 auto }
+.bkpick { max-height: 55vh; overflow: auto; margin-top: 8px }
+.tag { display: inline-block; font: 600 12px/1.5 var(--font); padding: 1px 8px; border-radius: 99px; background: var(--none-bg); color: var(--ink2) }
+.tag.d1 { background: var(--ok-bg); color: var(--ok) } .tag.d2 { background: var(--part-bg); color: #92400E } .tag.d3 { background: var(--bad-bg); color: var(--bad) }
+.cell.na { background: transparent; color: var(--ink3); border: 1px dashed var(--line) }
+.calcin { width: min(160px, 42vw) }
+.cmpt td, .cmpt th { text-align: center } .cmpt td:nth-child(2), .cmpt th:nth-child(2) { text-align: left; white-space: normal; min-width: 220px }
+.cmpt .hi { color: var(--ok); font-weight: 800 } .cmpt .lo { color: var(--bad); font-weight: 800 }

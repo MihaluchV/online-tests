@@ -77,7 +77,7 @@ async function monitorView(sid) {
     for (const uid in ATT) for (const n in ATT[uid]) {
       const a = ATT[uid][n]; if (!a || a.mv) continue;
       const man = (MAN[uid] || {})[n] || null;
-      const r = GR.attempt(S.qs, S.order, K, a.ans || {}, man, { partial: set.partial !== false });
+      const r = GR.attempt(S.qs, GR.qset(S, a.seed), K, a.ans || {}, man, { partial: set.partial !== false, seed: a.seed });
       const key = uid + '/' + n, s = sig(r);
       const old = (RES[uid] || {})[n];
       if (lastW[key] !== s && !(old && sig(old) === s)) { u['tests/res/' + sid + '/' + key] = Object.assign({}, r, { srv: (old && old.srv) || null, tg: (old && old.tg) || null }); lastW[key] = s }
@@ -178,7 +178,7 @@ async function monitorView(sid) {
       const L = latest(uid); if (!L || L.a.mv) continue;
       const a = L.a, r = (RES[uid] || {})[L.n] || null;
       seenSk.add(a.sk);
-      rows.push({ uid, n: L.n, a, r, nAns: Object.keys(a.ans || {}).length, fxN: Object.keys(a.fx || {}).length, fxT: fxTotal(a), ln: a.ln, fn: a.fn });
+      rows.push({ uid, n: L.n, a, r, my: GR.qset(S, a.seed), nAns: Object.keys(a.ans || {}).length, fxN: Object.keys(a.fx || {}).length, fxT: fxTotal(a), ln: a.ln, fn: a.fn });
     }
     const missing = Object.keys(ROS).filter(k => !seenSk.has(k)).map(k => ({ miss: true, sk: k, ln: ROS[k].ln, fn: ROS[k].fn }));
     return { rows, missing };
@@ -234,17 +234,18 @@ async function monitorView(sid) {
     const tb = el('tbody');
     list.forEach(rw => {
       const a = rw.a, r = rw.r, uid = rw.uid, lk = !!(a.lk || (CTL[uid] || {}).lock), onl = isOnline(a);
-      const myOrder = set.pace === 'teacher' || set.shufQ === false ? S.order : shuffled(S.order, a.seed + '|Q');
+      const myOrder = set.pace === 'teacher' || set.shufQ === false ? rw.my : shuffled(rw.my, a.seed + '|Q');
       const curId = a.st === 'run' ? myOrder[a.cur || 0] : null;
       const stl = lk ? ['lock', '🔒 заблоковано'] : a.st === 'done' ? ['done', '✓ здано' + (a.why === 'time' ? ' (час)' : a.why === 'fx' ? ' (виходи)' : a.why === 'teacher' ? ' (вчитель)' : '')] : a.st === 'wait' ? ['', 'у лобі'] : ['run', 'зараз на П' + (S.order.indexOf(curId) + 1)];
       const tr = el('tr', { class: open === uid ? 'sel' : '', onclick: () => openDrawer(uid) },
         el('td', { class: 'sticky sname' }, el('span', { class: 'dot' + (a.st === 'done' ? '' : onl ? ' on' : ' lost'), title: a.st === 'done' ? '' : onl ? 'на зв’язку' : 'немає зв’язку' }),
           el('b', {}, demo ? '•••••' : fullName(a)), a.guest ? el('span', { class: 'tag' }, 'гість') : '', rw.n > 1 ? el('span', { class: 'tag' }, 'спроба ' + rw.n) : '', el('span', { class: 'stl ' + stl[0] }, stl[1])));
       S.order.forEach(id => {
+        if (rw.my.indexOf(id) < 0) { tr.append(el('td', { class: 'c' }, el('span', { class: 'cell na', title: 'Це питання учневі не дісталося' }, '·'))); return }
         const st = r && r.q[id] ? r.q[id].st : ((a.ans || {})[id] ? 'pend' : 'none');
         tr.append(el('td', { class: 'c' }, el('span', { class: 'cell st-' + st + (id === curId ? ' cur' : ''), title: ST_LBL[st] }, demo && st !== 'none' ? '•' : ST_SYM[st])));
       });
-      tr.append(el('td', {}, el('span', { class: 'minibar' }, el('i', { style: { width: (N ? rw.nAns / N * 100 : 0) + '%' } })), rw.nAns + '/' + N),
+      tr.append(el('td', {}, el('span', { class: 'minibar' }, el('i', { style: { width: (rw.my.length ? rw.nAns / rw.my.length * 100 : 0) + '%' } })), rw.nAns + '/' + rw.my.length),
         el('td', { class: 'scol mono' }, r ? fmtNum(r.sc) + '/' + fmtNum(r.mx) : '—'),
         el('td', { class: 'scol mono', style: { fontWeight: 800 } }, r && a.st === 'done' ? (r.pend ? r.gr + '*' : String(r.gr)) : r ? el('span', { class: 'mu' }, String(r.gr)) : '—'),
         el('td', { class: 'mono small' }, a.t0 ? fmtDur((a.sub || now()) - (S.startAt && S.startAt > a.t0 ? S.startAt : a.t0)) : '—'),
@@ -268,7 +269,7 @@ async function monitorView(sid) {
     if (!rows.length && !missing.length) tb.append(el('tr', {}, el('td', { colspan: N + 6, class: 'empty' }, 'Поки ніхто не зайшов. Покажіть учням код ', el('b', { class: 'mono' }, S.code), ' або QR-код.')));
     if (tab === 'stats') {
       const k = JSON.stringify(RES).length + '|' + JSON.stringify(MAN).length + '|' + Object.keys(ATT).map(u => Object.keys(ATT[u] || {}).map(n => (ATT[u][n] || {}).st).join()).join();
-      if (k !== statsKey) { statsKey = k; const sc = scrollY; statsBox.textContent = ''; statsBox.append(statsPanel(S, K, ATT, RES, ROS, { qStats: (id, i) => qStats(id, i, rowsData().rows), openDrawer })); scrollTo(0, sc) }
+      if (k !== statsKey) { statsKey = k; const sc = scrollY; statsBox.textContent = ''; statsBox.append(statsPanel(S, K, ATT, RES, ROS, { sid, qStats: (id, i) => qStats(id, i, rowsData().rows), openDrawer })); scrollTo(0, sc) }
     }
     if (open && !(drawer && drawer.contains(document.activeElement) && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName))) drawDrawer();
   }
@@ -361,6 +362,7 @@ async function monitorView(sid) {
     // відповіді
     body.append(el('h3', { style: { marginTop: '14px' } }, 'Відповіді'));
     S.order.forEach((id, i) => {
+      if (GR.qset(S, a.seed).indexOf(id) < 0) return;
       const q = S.qs[id], v = ((a.ans || {})[id] || {}).v, rq = r && r.q[id] || { st: 'none', s: 0 }, pts = q.pts == null ? 1 : q.pts;
       const manV = ((MAN[uid] || {})[n] || {})[id];
       const inp = el('input', { type: 'number', min: 0, max: pts, step: '0.25', value: manV != null ? Math.round(manV * pts * 100) / 100 : '', placeholder: q.t === 'essay' ? 'бал' : fmtNum(rq.s), style: { width: '80px', minHeight: '34px', padding: '4px 8px' }, 'aria-label': 'Бал вручну' });
@@ -368,9 +370,9 @@ async function monitorView(sid) {
       body.append(el('div', { class: 'dq st-' + rq.st },
         el('div', { class: 'row' }, el('b', {}, 'П' + (i + 1)), el('span', { class: 'chip st-' + rq.st }, ST_SYM[rq.st] + ' ' + ST_LBL[rq.st]), el('span', { class: 'grow mono small' }, fmtNum(rq.s) + ' / ' + fmtNum(pts)),
           el('label', { class: 'small', style: { margin: 0, display: 'flex', gap: '6px', alignItems: 'center' }, title: 'Виставити бал вручну (порожньо — автоматично)' }, '✎', inp)),
-        q.text ? mdEl(q.text.length > 400 ? q.text.slice(0, 400) + '…' : q.text, 'qtext') : el('div', { class: 'qtext' }, qTitle(q)),
+        q.t === 'calc' ? mdEl(GR.calcText(q, GR.calcVals(q, a.seed)), 'qtext') : q.text ? mdEl(q.text.length > 400 ? q.text.slice(0, 400) + '…' : q.text, 'qtext') : el('div', { class: 'qtext' }, qTitle(q)),
         el('div', {}, 'Відповідь: ', el('span', { class: 'ans' }, QV.ansText(q, v))),
-        q.t !== 'essay' || (K[id] || {}).sample ? el('div', { class: 'key' }, 'Правильно: ' + QV.keyText(q, K[id])) : '',
+        q.t !== 'essay' || (K[id] || {}).sample ? el('div', { class: 'key' }, 'Правильно: ' + QV.keyText(q, K[id], a.seed)) : '',
         q.t === 'essay' && (K[id] || {}).crit ? el('div', { class: 'mu small' }, 'Критерії: ' + K[id].crit) : ''));
     });
     body.scrollTop = sc;
