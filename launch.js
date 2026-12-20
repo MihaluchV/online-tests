@@ -8,6 +8,8 @@ async function launchDialog(tid) {
   const bad = D.order.map((id, i) => problems(D.qs[id]).length ? i + 1 : 0).filter(Boolean);
   const cls = Object.keys(TA.classes).map(k => ({ k, name: TA.classes[k].name || k, n: Object.keys(TA.classes[k].roster || {}).length })).sort((a, b) => a.name.localeCompare(b.name, 'uk', { numeric: true }));
   const csel = el('select', {}, cls.length ? cls.map(c => el('option', { value: c.k }, c.name + ' (' + c.n + ' уч.)')) : el('option', { value: '' }, 'Класів немає — створіть клас у Клас-коді'));
+  const PER = D.per && D.per.map && TA.classes[D.per.cls] ? D.per : null;     // «кожному своє»: лише той клас, для якого зібрано помилки
+  if (PER) { csel.value = PER.cls; csel.disabled = true }
   const mode = el('select', {}, el('option', { value: 'live' }, 'Наживо — я на уроці, бачу все в кабінеті'), el('option', { value: 'window' }, 'Вікно часу — учні проходять самостійно в заданий проміжок'));
   /* поля «Вікна часу» */
   const t0 = new Date(); t0.setSeconds(0, 0);
@@ -40,7 +42,9 @@ async function launchDialog(tid) {
   const go = el('button', {}, '▶ Створити запуск');
   const body = el('div', {},
     bad.length ? el('div', { class: 'banner warn' }, '⚠ Є що виправити в питаннях: ' + bad.join(', ') + '. Можна запускати, але перевірте ці питання.') : '',
-    el('label', {}, 'Клас', csel), el('label', {}, 'Режим', mode), winBox,
+    el('label', {}, 'Клас', csel),
+    PER ? el('div', { class: 'banner small' }, '👤 Кожному своє: ' + Object.keys(PER.map).length + ' учнів отримають лише свої питання. Інші учні й гості увійти не зможуть.') : '',
+    el('label', {}, 'Режим', mode), winBox,
     el('label', { class: 'chk', title: 'Учень вводить свій постійний PIN-код — ніхто не зайде під чужим ім’ям. Гості без PIN не зможуть увійти.' }, pinCb, '🔑 Вимагати PIN учня при вході (контрольна)'), pinInfo,
     el('div', { class: 'fieldset' }, el('legend', {}, 'Налаштування'), sumEl, el('button', { class: 'g small', style: { marginTop: '8px' }, onclick: async () => { const s = await settingsModal({ set: S }, null, true); if (s) { S = s; sumUpd() } } }, '⚙ Змінити для цього запуску')),
     hasDraw ? el('p', { class: 'mu small' }, '🎲 У тесті є випадкова вибірка: кожен учень отримає свій набір питань. Темп «за вчителем» для такого тесту недоступний — буде вільний.') : '',
@@ -61,7 +65,7 @@ async function launchDialog(tid) {
         if (W.closesAt && W.closesAt <= Math.max(W.opensAt, Date.now())) { err.textContent = 'Дата закриття має бути пізніше за відкриття й за поточний час'; go.disabled = false; go.textContent = '▶ Створити запуск'; return }
         if (!SCRIPT_URL) { err.textContent = 'Для «Вікна часу» потрібна адреса Apps Script у config.js'; go.disabled = false; go.textContent = '▶ Створити запуск'; return }
       }
-      const sid = await createSession(tid, D, csel.value, mode.value, Object.assign({}, S, { pin: pinCb.checked || null }), W);
+      const sid = await createSession(tid, Object.assign({}, D, { per: PER }), csel.value, mode.value, Object.assign({}, S, { pin: pinCb.checked || null }), W);
       m.close(); location.hash = '#run/' + sid;
     } catch (e) { err.textContent = 'Не вдалося: ' + AE(e); go.disabled = false; go.textContent = '▶ Створити запуск' }
   };
@@ -76,11 +80,13 @@ async function createSession(tid, D, cid, mode, S, W) {
   const qs = {}, keys = {}, order = X.order.filter(id => X.qs[id]);
   order.forEach(id => { const { pub, key } = splitQ(X.qs[id]); qs[id] = pub; keys[id] = key });
   const set = Object.assign({}, S); if (X.draw.length) set.pace = 'free'; if (set.pace === 'teacher') set.shufQ = false;
+  let per = null;
+  if (D.per && D.per.cls === cid) { per = {}; for (const sk in D.per.map) { const l = [].concat(D.per.map[sk] || []).filter(id => order.indexOf(id) >= 0); if (l.length) per[sk] = l } set.pace = 'free' }
   if (mode === 'live') set.att = 1;
   if (mode === 'window') { set.att = W.att; set.keep = W.keep; set.tg = W.tg; if (W.gap > 0 && W.att > 1) set.gap = W.gap; else delete set.gap; set.pace = 'free'; set.instant = false; if (set.fx === 'lock') set.fx = 'warn' }
   const clsName = (TA.classes[cid] && TA.classes[cid].name) || '';
   const u = {};
-  u['tests/sessions/' + sid] = { o: TA.uid, tid, code, title: D.title || 'Тест', topic: D.topic || '', cls: cid, clsName, mode, state: mode === 'window' ? 'run' : 'lobby', set, qs, order, draw: X.draw.length ? X.draw : null, created: SV(), endAt: 0, cq: 0 };
+  u['tests/sessions/' + sid] = { o: TA.uid, tid, code, title: D.title || 'Тест', topic: D.topic || '', cls: cid, clsName, mode, state: mode === 'window' ? 'run' : 'lobby', set, qs, order, draw: X.draw.length ? X.draw : null, per, created: SV(), endAt: 0, cq: 0 };
   if (mode === 'window') { u['tests/sessions/' + sid].opensAt = W.opensAt; u['tests/sessions/' + sid].closesAt = W.closesAt; u['tests/win/' + sid] = { o: TA.uid, c: W.closesAt } }
   u['tests/skeys/' + sid] = { o: TA.uid, k: keys };
   u['tests/codes/' + code] = { s: sid, o: TA.uid };

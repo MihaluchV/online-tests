@@ -106,8 +106,10 @@ var GR = (function () {
     return a;
   }
   /* які питання дістались учневі: S.draw = [{ids:[…], n}] — з кожної групи n випадкових за зерном спроби */
-  function qset(S, seed) {
+  /* набір питань учня: персональний набір (робота над помилками, S.per[ключ учня]) і випадкова вибірка (S.draw) */
+  function qset(S, seed, sk) {
     var order = arr(S && S.order), D = arr(S && S.draw), drop = {};
+    if (S && S.per && sk != null) { var mine = arr(S.per[sk]); order = order.filter(function (id) { return mine.indexOf(id) >= 0 }) }
     D.forEach(function (g, gi) {
       if (!g) return;
       var ids = arr(g.ids).filter(function (id) { return order.indexOf(id) >= 0 });

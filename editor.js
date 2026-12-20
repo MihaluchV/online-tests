@@ -119,7 +119,7 @@ async function testsView() {
     ids.forEach(id => {
       const t = all[id], nq = (t.order || []).length;
       list.append(el('div', { class: 'litem' },
-        el('div', { class: 'lt' }, el('b', {}, t.title || 'Без назви'), el('span', { class: 'mu small' }, [t.folder, t.topic, nq + ' пит.', 'змінено ' + (t.upd ? fmtDate(t.upd) : '—')].filter(Boolean).join(' · '))),
+        el('div', { class: 'lt' }, el('b', {}, t.title || 'Без назви', t.fix ? el('span', { class: 'tag', style: { marginLeft: '8px' } }, t.per ? '🛠 кожному своє' : '🛠 помилки') : ''), el('span', { class: 'mu small' }, [t.folder, t.topic, nq + ' пит.', 'змінено ' + (t.upd ? fmtDate(t.upd) : '—')].filter(Boolean).join(' · '))),
         el('button', { class: 'g small', onclick: () => location.hash = '#edit/' + id }, '✎ Редагувати'),
         el('button', { class: 'small', disabled: !nq, onclick: () => launchDialog(id) }, '▶ Запустити'),
         el('button', { class: 'ib', title: 'Ще', 'aria-label': 'Ще дії', onclick: e => moreMenu(id, t) }, '⋯')));
@@ -136,7 +136,7 @@ async function testsView() {
   q.oninput = draw; fsel.onchange = draw;
   const ref = tdef(), fn = s => {
     all = {}; const v = s.val() || {};
-    for (const id in v) all[id] = { title: v[id].title, topic: v[id].topic, folder: v[id].folder, upd: v[id].upd, order: v[id].order, arch: v[id].arch };
+    for (const id in v) all[id] = { title: v[id].title, topic: v[id].topic, folder: v[id].folder, upd: v[id].upd, order: v[id].order, arch: v[id].arch, fix: !!v[id].fix, per: !!v[id].per };
     const fol = [...new Set(Object.values(all).map(t => t.folder).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'uk'));
     const cur = fsel.value; fsel.textContent = '';
     fsel.append(el('option', { value: '' }, 'Усі папки'), fol.map(f => el('option', { value: f }, f)), el('option', { value: '__arch' }, '🗄 Архів'));
@@ -202,7 +202,14 @@ async function editorView(tid) {
       el('button', { class: 'g', onclick: () => settingsModal(D, s => saveMeta('set', s)) }, '⚙ Налаштування'),
       el('button', { class: 'g', onclick: () => previewModal(D) }, '👁 Пройти як учень'),
       el('button', { onclick: async () => { await flush(); launchDialog(tid) } }, '▶ Запустити')),
-    el('div', { class: 'panel' }, title, el('div', { class: 'grid2' }, el('label', {}, 'Тема', topic), el('label', {}, 'Папка', folder)), sum));
+    el('div', { class: 'panel' }, title, el('div', { class: 'grid2' }, el('label', {}, 'Тема', topic), el('label', {}, 'Папка', folder)), sum, perBanner()));
+  function perBanner() {
+    if (!D.per || !D.per.map) return '';
+    const n = Object.keys(D.per.map).length;
+    const b = el('div', { class: 'banner small' }, '👤 Кожному своє (' + (D.per.clsName || '') + '): ' + n + ' учнів отримають лише питання, у яких помилилися. Нові питання, додані тут, ніхто не отримає. ',
+      el('button', { class: 'g small', onclick: async () => { if (await ask('Зробити тест спільним?', 'Усі учні отримуватимуть усі питання тесту, а персональні набори буде видалено.', 'Зробити спільним')) { delete D.per; await ref.child('per').remove(); b.remove(); toast('Тепер тест спільний для всіх', 'ok') } } }, 'Зробити спільним для всіх'));
+    return b;
+  }
   const flush = () => { for (const k in timers) { clearTimeout(timers[k]); timers[k] = null } return write({ title: D.title, topic: D.topic || '', folder: D.folder || '', set: D.set, qs: D.qs, order: D.order }) };
   /* дві колонки */
   const qlist = el('div', { class: 'panel qlist' }), form = el('div', { class: 'panel' });

@@ -23,7 +23,7 @@ function statsData(S, ATT, RES, ROS) {
   }
   const st = Object.keys(by).map(sk => { const l = by[sk].sort((x, y) => x.n - y.n); return Object.assign({ sk, tries: l.length }, countedOf(l, keep)) });
   const seen = new Set(Object.values(ATT).flatMap(o => Object.values(o || {}).map(a => a && a.sk)));
-  const absent = Object.keys(ROS || {}).filter(k => !seen.has(k)).map(k => ROS[k]).sort(byName);
+  const absent = Object.keys(ROS || {}).filter(k => !seen.has(k) && (!S.per || S.per[k])).map(k => ROS[k]).sort(byName);
   return { st, absent, keep };
 }
 
@@ -43,7 +43,8 @@ function statsPanel(S, K, ATT, RES, ROS, ctx) {
 
   /* показники */
   const k = (v, t, sub) => el('div', { class: 'kpi2' }, el('b', {}, v), el('span', {}, t), sub ? el('small', {}, sub) : '');
-  box.append(el('div', { class: 'panel' }, el('div', { class: 'row' }, el('h2', { class: 'grow', style: { margin: 0 } }, 'Клас'), S.tid ? el('button', { class: 'g small', title: 'Порівняти з запусками цього тесту в інших класах', onclick: () => compareRuns(S.tid, ctx.sid) }, '⇄ Порівняти класи') : ''),
+  box.append(el('div', { class: 'panel' }, el('div', { class: 'row' }, el('h2', { class: 'grow', style: { margin: 0 } }, 'Клас'), el('button', { class: 'g small', title: 'Новий тест із питань, де учні помилилися', onclick: () => FIX.open(S, K, ctx.kf || {}, st, ctx.sid) }, '🛠 Робота над помилками'),
+    S.tid ? el('button', { class: 'g small', title: 'Порівняти з запусками цього тесту в інших класах', onclick: () => compareRuns(S.tid, ctx.sid) }, '⇄ Порівняти класи') : ''),
     el('div', { class: 'kpis2' },
       k(st.length + (rosterN ? ' / ' + rosterN : ''), 'здали', absent.length ? 'не з’явились: ' + absent.length : ''),
       k(fmtNum(avg) + ' %', 'середній результат', 'медіана ' + fmtNum(med) + ' %'),

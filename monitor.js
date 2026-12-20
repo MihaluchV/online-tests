@@ -78,7 +78,7 @@ async function monitorView(sid) {
     for (const uid in ATT) for (const n in ATT[uid]) {
       const a = ATT[uid][n]; if (!a || a.mv) continue;
       const man = (MAN[uid] || {})[n] || null;
-      const r = GR.attempt(S.qs, GR.qset(S, a.seed), K, a.ans || {}, man, { partial: set.partial !== false, seed: a.seed });
+      const r = GR.attempt(S.qs, GR.qset(S, a.seed, a.sk), K, a.ans || {}, man, { partial: set.partial !== false, seed: a.seed });
       const key = uid + '/' + n, s = sig(r);
       const old = (RES[uid] || {})[n];
       if (lastW[key] !== s && !(old && sig(old) === s)) { u['tests/res/' + sid + '/' + key] = Object.assign({}, r, { srv: (old && old.srv) || null, tg: (old && old.tg) || null }); lastW[key] = s }
@@ -179,9 +179,9 @@ async function monitorView(sid) {
       const L = latest(uid); if (!L || L.a.mv) continue;
       const a = L.a, r = (RES[uid] || {})[L.n] || null;
       seenSk.add(a.sk);
-      rows.push({ uid, n: L.n, a, r, my: GR.qset(S, a.seed), nAns: Object.keys(a.ans || {}).length, fxN: Object.keys(a.fx || {}).length, fxT: fxTotal(a), ln: a.ln, fn: a.fn });
+      rows.push({ uid, n: L.n, a, r, my: GR.qset(S, a.seed, a.sk), nAns: Object.keys(a.ans || {}).length, fxN: Object.keys(a.fx || {}).length, fxT: fxTotal(a), ln: a.ln, fn: a.fn });
     }
-    const missing = Object.keys(ROS).filter(k => !seenSk.has(k)).map(k => ({ miss: true, sk: k, ln: ROS[k].ln, fn: ROS[k].fn }));
+    const missing = Object.keys(ROS).filter(k => !seenSk.has(k) && (!S.per || S.per[k])).map(k => ({ miss: true, sk: k, ln: ROS[k].ln, fn: ROS[k].fn }));
     return { rows, missing };
   }
   function draw() {
@@ -401,7 +401,7 @@ async function monitorView(sid) {
     if (lk) body.append(el('div', { class: 'banner err' }, a.lk ? '🔒 Тест заблоковано автоматично після ' + Object.keys(a.fx || {}).length + ' виходів.' : '🔒 Тест заблоковано вами.'));
     // стрічка часу: на якому питанні був учень + виходи зі сторінки
     const fx = fxList(a);
-    const myOrd = (() => { const m = GR.qset(S, a.seed); const ss = S.set || {}; return ss.pace === 'teacher' || ss.shufQ === false ? m : shuffled(m, a.seed + '|Q') })();
+    const myOrd = (() => { const m = GR.qset(S, a.seed, a.sk); const ss = S.set || {}; return ss.pace === 'teacher' || ss.shufQ === false ? m : shuffled(m, a.seed + '|Q') })();
     const canon = pos1 => { const qid = myOrd[pos1 - 1]; const k = S.order.indexOf(qid); return k < 0 ? pos1 : k + 1 };
     const nv = Object.values(a.nv || {}).filter(x => x && x.a).sort((x, y) => x.a - y.a);
     if (nv.length || fx.length || a.fo) {
@@ -421,7 +421,7 @@ async function monitorView(sid) {
     // відповіді
     body.append(el('h3', { style: { marginTop: '14px' } }, 'Відповіді'));
     S.order.forEach((id, i) => {
-      if (GR.qset(S, a.seed).indexOf(id) < 0) return;
+      if (GR.qset(S, a.seed, a.sk).indexOf(id) < 0) return;
       const q = S.qs[id], v = ((a.ans || {})[id] || {}).v, rq = r && r.q[id] || { st: 'none', s: 0 }, pts = q.pts == null ? 1 : q.pts;
       const manV = ((MAN[uid] || {})[n] || {})[id];
       const inp = el('input', { type: 'number', min: 0, max: pts, step: '0.25', value: manV != null ? Math.round(manV * pts * 100) / 100 : '', placeholder: q.t === 'essay' ? 'бал' : fmtNum(rq.s), style: { width: '80px', minHeight: '34px', padding: '4px 8px' }, 'aria-label': 'Бал вручну' });

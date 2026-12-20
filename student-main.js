@@ -79,17 +79,18 @@
       ul.textContent = '';
       const f = filt.value.trim().toLowerCase();
       list.filter(x => !f || fullName(x).toLowerCase().includes(f)).forEach(x => {
-        const taken = cl[x.k] && cl[x.k] !== AUID;
-        ul.append(el('button', { class: 'rname' + (taken ? ' taken' : ''), onclick: () => claim(x.k, { ln: x.ln, fn: x.fn, cls: S.clsName }, err) },
-          el('span', {}, fullName(x)), taken ? el('span', { class: 'mu small' }, 'вже увійшов · 🔑 PIN') : ''));
+        const taken = cl[x.k] && cl[x.k] !== AUID, none = S.per && !S.per[x.k];
+        ul.append(el('button', { class: 'rname' + (taken ? ' taken' : '') + (none ? ' none' : ''), disabled: none, onclick: () => claim(x.k, { ln: x.ln, fn: x.fn, cls: S.clsName }, err) },
+          el('span', {}, fullName(x)), none ? el('span', { class: 'mu small' }, 'завдань немає') : taken ? el('span', { class: 'mu small' }, 'вже увійшов · 🔑 PIN') : ''));
       });
       if (!ul.children.length) ul.append(el('div', { class: 'mu small' }, list.length ? 'Нікого не знайдено' : 'Список класу порожній. Скористайтеся кнопкою нижче.'));
     };
     filt.oninput = draw; draw();
     shell(iabBanner(), el('div', { class: 'card' },
       el('div', { class: 'eyebrow' }, S.clsName || ''), el('h1', {}, S.title), S.topic ? el('p', { class: 'mu' }, S.topic) : '',
+      S.per ? el('p', { class: 'banner small' }, '🛠 Робота над помилками: кожен отримає лише свої питання.') : '',
       el('h2', {}, 'Оберіть себе у списку'), list.length > 12 ? filt : '', ul, err,
-      el('button', { class: 'g wide', onclick: guestScreen }, '🙋 Мене немає у списку')));
+      S.per ? '' : el('button', { class: 'g wide', onclick: guestScreen }, '🙋 Мене немає у списку')));
   }
   function guestScreen() {
     const ln = el('input', { placeholder: 'Прізвище', autocomplete: 'family-name', autocapitalize: 'words' }),
@@ -135,6 +136,7 @@
   }
   async function claim(sk, me, err) {
     err.textContent = '';
+    if (S.per && !S.per[sk]) { err.textContent = 'У цій роботі над помилками для вас завдань немає.'; return }
     const needPin = !!(S.set && S.set.pin);
     if (needPin && !(await withPin('Введіть свій PIN', fullName(me) + ': для цього тесту потрібен ваш PIN-код.', sk))) return;
     let mine = false;
@@ -217,7 +219,7 @@
     return new Promise(res => {
       const st = S.set || {}, att = st.att || 1;
       const rules = [
-        'Питань: ' + GR.qset(S, 'n').length + (st.limit ? ' · на спробу: ' + Math.round(st.limit / 60) + ' хв (таймер іде, навіть якщо закрити сторінку)' : ' · без обмеження часу'),
+        'Питань: ' + GR.qset(S, 'n', SK).length + (st.limit ? ' · на спробу: ' + Math.round(st.limit / 60) + ' хв (таймер іде, навіть якщо закрити сторінку)' : ' · без обмеження часу'),
         S.closesAt ? 'Тест відкритий до ' + fmtDT(S.closesAt) + '.' : '',
         'Спроб: ' + (att >= 10 ? 'без обмеження' : att) + (last ? ' · використано: ' + last : '') + (att > 1 ? ' · у журнал іде ' + ({ best: 'найкраща', last: 'остання', avg: 'середня' })[st.keep || 'best'] : '') + (att > 1 && st.gap ? ' · пауза між спробами: ' + Math.round(st.gap / 60000) + ' хв' : ''),
         st.back === false ? 'Повертатися до попередніх питань не можна.' : 'Між питаннями можна переходити вільно.',
@@ -308,7 +310,7 @@
       if (started || !A) return;
       const st = S.set || {};
       const rules = [
-        'Питань: ' + GR.qset(S, 'n').length + (st.limit ? ' · час: ' + Math.round(st.limit / 60) + ' хв' : ' · без обмеження часу'),
+        'Питань: ' + GR.qset(S, 'n', SK).length + (st.limit ? ' · час: ' + Math.round(st.limit / 60) + ' хв' : ' · без обмеження часу'),
         st.pace === 'teacher' ? 'Питання відкриває вчитель, по одному для всіх.' : (st.back === false ? 'Повертатися до попередніх питань не можна.' : 'Між питаннями можна переходити вільно.'),
         st.fx && st.fx !== 'off' ? 'Виходи зі сторінки тесту (інша вкладка, застосунок, вікно) фіксуються, і вчитель їх бачить.' : '',
         st.fx === 'lock' ? 'Після ' + (st.fxN || 3) + ' виходів тест блокується до рішення вчителя.' : '',
@@ -332,7 +334,7 @@
           el('p', {}, 'Для цього тесту потрібен повноекранний режим. Вихід із нього рахується як вихід зі сторінки.'),
           el('button', { class: 'wide', onclick: () => { const d = document.documentElement; const f = d.requestFullscreen || d.webkitRequestFullscreen; try { const p = f && f.call(d); (p && p.then ? p : Promise.resolve()).finally(r) } catch (e) { r() } } }, '⛶ Почати тест'))));
       }
-      const mine = GR.qset(S, A.seed), order = st.pace === 'teacher' || st.shufQ === false ? mine : shuffled(mine, A.seed + '|Q');
+      const mine = GR.qset(S, A.seed, A.sk), order = st.pace === 'teacher' || st.shufQ === false ? mine : shuffled(mine, A.seed + '|Q');
       builtSeed = A.seed;
       clear();
       const root = el('div', { class: 'proot' }); $app.append(root);
@@ -479,7 +481,7 @@
       if (f.lvl === 'marks' || f.lvl === 'keys') {
         const list = el('div', { class: 'review' });
         T('att/' + SID + '/' + UID + '/' + n).once('value').then(a => {
-          const A0 = a.val() || {}, ans = A0.ans || {}, ord = GR.qset(S, A0.seed);
+          const A0 = a.val() || {}, ans = A0.ans || {}, ord = GR.qset(S, A0.seed, A0.sk);
           ord.forEach((id, i) => {
             const q = S.qs[id]; if (!q) return;
             const stt = (f.q || {})[id] || 'none';

@@ -470,3 +470,11 @@ table.mt { border-collapse: separate; border-spacing: 0; width: 100%; font-size:
   .pincard .pc-n { font-weight: 700; font-size: 15pt } .pincard .pc-p { font-size: 20pt; margin: 3mm 0 } .pincard .pc-p b { letter-spacing: .2em }
   .pincard .pc-c, .pincard .pc-h { color: #444 } .pincard .pc-u { word-break: break-all }
 }
+
+/* ---------- етап 5.8: робота над помилками ---------- */
+.fixmodes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 8px 0 4px }
+.fixm { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; background: var(--card); color: var(--ink); border: 1px solid var(--line); padding: 10px 12px; font-weight: 400 }
+.fixm.on, .fixm.on:hover { border-color: var(--pri) !important; background: var(--pri-t) !important; color: var(--ink) !important; box-shadow: 0 0 0 1px var(--pri) inset }
+.fixinfo { margin: 10px 0 }
+.rname.none { opacity: .45 }
+@media (max-width: 640px) { .fixmodes { grid-template-columns: 1fr } }
