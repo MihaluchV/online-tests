@@ -7,7 +7,7 @@ async function monitorView(sid) {
   let ATT = {}, CTL = {}, CL = {}, AL = {}, HRQ = {}, RES = {}, MAN = {}, ROS = {}, FBP = {}, open = null, sortBy = 'name', filt = 'all', demo = false, ready = false, pending = false, built = false;
   const subs = [];
   const on = (ref, fn) => { const h = s => { fn(s.val()); schedule() }; ref.on('value', h, e => toast(AE(e), 'err')); subs.push(() => ref.off('value', h)) };
-  TA.cleanup.push(() => { subs.forEach(f => f()); clearInterval(tk) });
+  TA.cleanup.push(() => { subs.forEach(f => f()); clearInterval(tk); if (typeof QZ !== 'undefined') QZ.stop() });
   const base = location.href.split(/[?#]/)[0].replace(/teacher\.html$/, '');
   const link = base + '?t=' + S.code;
   const pctOf = r => r ? r.pct : 0;
@@ -25,6 +25,8 @@ async function monitorView(sid) {
   const demoB = el('button', { class: 'g small', title: 'Сховати прізвища, бали й виходи для показу в Zoom', onclick: () => { demo = !demo; demoB.classList.toggle('on', demo); wrap.classList.toggle('demo', demo); draw() } }, '🎥 Демонстрація');
   const table = el('table', { class: 'mt' }), wrap = el('div', { class: 'mtable-w' }, table);
   const distBox = el('div', { class: 'panel', style: { display: 'none' } });
+  const QZON = !!(S.set || {}).quiz, QREC = QZON && !!S.set.quiz.rec;           // вікторина; rec — записувати оцінку в журнал
+  const qzBox = el('div', { class: 'panel qzpanel', style: { display: QZON ? '' : 'none' } });
   let tab = 'mon', statsKey = '';
   const statsBox = el('div', { style: { display: 'none' } });
   const tabsEl = el('div', { class: 'tabs', style: { margin: '4px 0 12px' } },
@@ -45,7 +47,7 @@ async function monitorView(sid) {
         el('div', { class: 'grow' }), timerEl),
       el('div', { class: 'row', style: { marginTop: '12px' } }, ctlBox, el('div', { class: 'grow' }), kpis),
       paceBox),
-    distBox, tabsEl, statsBox,
+    distBox, qzBox, tabsEl, statsBox,
     el('div', { class: 'row monrow', style: { margin: '6px 0 10px' } }, sortSel, filtSel, demoB, el('div', { class: 'grow' }),
       el('span', { class: 'mu small' }, el('span', { class: 'chip st-ok' }, '✓'), ' ', el('span', { class: 'chip st-part' }, '½'), ' ', el('span', { class: 'chip st-bad' }, '✗'), ' ', el('span', { class: 'chip st-pend' }, '?'), ' ', el('span', { class: 'chip' }, '—'))),
     wrap);
@@ -147,13 +149,26 @@ async function monitorView(sid) {
     pause: async () => { await T('sessions/' + sid).update({ state: 'pause', pausedAt: now() }); setMy('pause') },
     resume: async () => { const d = S.pausedAt ? now() - S.pausedAt : 0; await T('sessions/' + sid).update({ state: 'run', pausedAt: null, endAt: S.endAt ? S.endAt + d : 0 }); setMy('run') },
     plus5: () => { if (S.endAt) T('sessions/' + sid + '/endAt').set(S.endAt + 300000) },
-    finish: async () => {
-      if (!(await ask('Завершити тест для всіх?', 'Учні, які ще не здали, здадуть тест автоматично з тими відповідями, що встигли дати.', 'Завершити', true))) return;
+    finish: async (noAsk) => {
+      if (noAsk !== true && !(await ask('Завершити тест для всіх?', 'Учні, які ще не здали, здадуть тест автоматично з тими відповідями, що встигли дати.', 'Завершити', true))) return;
       const u = { ['tests/sessions/' + sid + '/state']: 'done', ['tests/sessions/' + sid + '/endedAt']: SV(), ['tests/my/' + TA.uid + '/' + sid + '/state']: 'done', ['tests/my/' + TA.uid + '/' + sid + '/endedAt']: SV() };
       for (const uid in ATT) { const L = latest(uid); if (L && L.a.st !== 'done') { u['tests/att/' + sid + '/' + uid + '/' + L.n + '/st'] = 'done'; u['tests/att/' + sid + '/' + uid + '/' + L.n + '/why'] = 'teacher'; u['tests/att/' + sid + '/' + uid + '/' + L.n + '/sub'] = SV() } }
       await db.ref().update(u);
-      if (SCRIPT_URL) setTimeout(act.journal, 2500);   // дочекатися оцінок усіх здач
+      if (SCRIPT_URL && (!QZON || QREC)) setTimeout(act.journal, 2500);   // дочекатися оцінок усіх здач
     },
+    /* вікторина */
+    qGo: async i => {
+      const id = S.order[i], d = QZ.dur(S, id), u = { cq: i, qid: id, qph: 'q', qt0: SV(), qd: d, ['qz/' + id]: { t0: SV(), d } };
+      if (S.state === 'lobby') Object.assign(u, { state: 'run', startAt: SV(), endAt: 0 });
+      await T('sessions/' + sid).update(u); setMy('run');
+    },
+    qStop: async () => {
+      const id = S.qid; if (!id || S.qph !== 'q') return;
+      const u = { qph: 'r' };
+      if (S.qs[id] && S.qs[id].t !== 'poll') { const k = Object.assign({}, K[id] || {}); delete k.crit; u['reveal/' + id] = k }
+      await T('sessions/' + sid).update(u);
+    },
+    qEnd: async () => { await T('sessions/' + sid).update({ qph: 'end' }); await act.finish(true) },
     journal: async () => {
       const t = toast('📤 Записую в таблицю…', '', 60000);
       try { const r = await callScript('testJournal', { sid }, true); t.remove(); toast(r.ok ? '✓ Журнал у таблиці оновлено (спроб: ' + r.rows + ')' : '⚠ ' + r.error, r.ok ? 'ok' : 'err', 6000) }
@@ -198,15 +213,16 @@ async function monitorView(sid) {
       ctlBox.append(el('span', { class: 'mu' }, '📅 ' + (S.opensAt ? fmtDT(S.opensAt) : '—') + ' → ' + (S.closesAt ? fmtDT(S.closesAt) : 'без кінцевої дати')));
       if (S.state !== 'done') ctlBox.append(el('button', { class: 'g small', onclick: act.editClose }, '✎ Змінити кінець'), el('button', { class: 'danger small', onclick: act.closeNow }, '⏹ Закрити зараз'));
     }
-    if (!W && S.state === 'lobby') ctlBox.append(el('button', { class: 'ok', onclick: act.start }, '▶ Старт (' + rows.length + ' у лобі)'));
-    if (!W && S.state === 'run') ctlBox.append(el('button', { class: 'g', onclick: act.pause }, '⏸ Пауза'), el('button', { class: 'g', disabled: !S.endAt, title: S.endAt ? '' : 'Тест без ліміту часу', onclick: act.plus5 }, '＋5 хв усім'));
+    if (!W && S.state === 'lobby' && !QZON) ctlBox.append(el('button', { class: 'ok', onclick: act.start }, '▶ Старт (' + rows.length + ' у лобі)'));
+    if (!W && S.state === 'run' && !QZON) ctlBox.append(el('button', { class: 'g', onclick: act.pause }, '⏸ Пауза'), el('button', { class: 'g', disabled: !S.endAt, title: S.endAt ? '' : 'Тест без ліміту часу', onclick: act.plus5 }, '＋5 хв усім'));
     if (!W && S.state === 'pause') ctlBox.append(el('button', { class: 'ok', onclick: act.resume }, '▶ Продовжити'));
     if (!W && S.state !== 'done') ctlBox.append(el('button', { class: 'danger', onclick: act.finish }, '⏹ Завершити для всіх'));
-    if (SCRIPT_URL && !TRN && (W || S.state === 'done')) ctlBox.append(el('button', { class: 'g small', title: 'Записати або оновити рядки на аркуші «Журнал онлайн тестування» (після ручних оцінок теж)', onclick: act.journal }, '📤 Журнал у таблиці'));
+    if (SCRIPT_URL && !TRN && (!QZON || QREC) && (W || S.state === 'done')) ctlBox.append(el('button', { class: 'g small', title: 'Записати або оновити рядки на аркуші «Журнал онлайн тестування» (після ручних оцінок теж)', onclick: act.journal }, '📤 Журнал у таблиці'));
     if (set.show !== 'none' && set.when === 'pub') ctlBox.append(S.pub ? el('span', { class: 'chip st-ok' }, '✓ Результати опубліковано') : el('button', { onclick: act.publish, disabled: !rows.some(r => r.a.st === 'done') }, '📣 Опублікувати результати'));
     // темп за вчителем
     paceBox.textContent = ''; distBox.style.display = 'none';
-    if (set.pace === 'teacher' && S.state !== 'done') {
+    if (QZON) QZ.draw(qzBox, { S, rows, K, act, sid, link, distribution });
+    if (set.pace === 'teacher' && S.state !== 'done' && !QZON) {
       const i = S.cq || 0, id = S.order[i];
       paceBox.style.marginTop = '12px';
       paceBox.append(el('b', {}, 'Питання ' + (i + 1) + ' з ' + N + ':'), el('span', { class: 'mu', style: { maxWidth: '420px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, qTitle(S.qs[id]).slice(0, 90)),
@@ -294,7 +310,7 @@ async function monitorView(sid) {
     const had = rows.filter(r => !r.my || r.my.includes(id));
     const got = had.filter(r => (r.a.ans || {})[id]).map(r => ({ r, v: r.a.ans[id].v, st: r.r && r.r.q[id] ? r.r.q[id].st : 'pend' }));
     const answers = got.map(x => x.v);
-    const nm = x => el('button', { type: 'button', class: 'nmchip st-' + x.st, title: 'Відкрити картку учня', onclick: () => goStu(x.r.uid, x.r.n) }, demo ? '•••' : fullName(x.r.a));
+    const nm = x => el('button', { type: 'button', class: 'nmchip st-' + x.st, title: 'Відкрити картку учня', onclick: () => goStu && goStu(x.r.uid, x.r.n) }, demo ? '•••' : fullName(x.r.a));
     const names = list => list.length ? el('div', { class: 'nmlist' }, list.map(nm)) : '';
     const bar = (label, n, key, total, color) => el('div', { class: 'distrow' + (key ? ' key' : '') }, el('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis' } }, label),
       el('span', { class: 'b' }, el('i', { style: Object.assign({ width: (total ? n / total * 100 : 0) + '%' }, color ? { background: color } : {}) })), el('b', { class: 'mono' }, String(n)));
@@ -350,7 +366,7 @@ async function monitorView(sid) {
     for (const k in lastW) delete lastW[k];
     gradeAll(); draw();
     const anyDone = Object.values(ATT).some(o => Object.values(o || {}).some(a => a && a.st === 'done'));
-    if (anyDone && typeof SCRIPT_URL !== 'undefined' && SCRIPT_URL && (S.mode === 'window' || S.state === 'done') && S.mode !== 'train') act.journal();
+    if (anyDone && typeof SCRIPT_URL !== 'undefined' && SCRIPT_URL && (S.mode === 'window' || S.state === 'done') && S.mode !== 'train' && (!QZON || QREC)) act.journal();
   }
 
   /* ---------- деталі учня ---------- */

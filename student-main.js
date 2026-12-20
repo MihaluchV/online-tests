@@ -268,8 +268,10 @@
     const hb = setInterval(() => { aRef.child('hb').set(SV()).catch(() => { }) }, 15000);
     subs.push(() => clearInterval(hb));
 
+    const QZON = !!(S && S.set && S.set.quiz);
+    const quizOpen = () => S.qph === 'q' && now() < (S.qt0 || 0) + (S.qd || 20) * 1000;
     const deadline = () => {
-      if (!S) return 0;
+      if (!S || QZON) return 0;
       if (winLike(S)) {
         let dl = Infinity;
         if (S.set && S.set.limit && A && A.t0) dl = Math.min(dl, A.t0 + S.set.limit * 1000);
@@ -278,8 +280,8 @@
       }
       return S.endAt ? S.endAt + (CTL.extra || 0) : 0;
     };
-    const lockMsg = () => S.state === 'pause' ? '⏸ Учитель призупинив тест. Зачекайте…' : (CTL.lock || (A && A.lk)) ? '🔒 Тест заблоковано вчителем через вихід зі сторінки. Зачекайте, доки вчитель розблокує.' : '';
-    const isLocked = () => S.state === 'pause' || !!CTL.lock || !!(A && A.lk);
+    const lockMsg = () => QZON && !(S.state === 'pause' || CTL.lock || (A && A.lk)) ? '' : S.state === 'pause' ? '⏸ Учитель призупинив тест. Зачекайте…' : (CTL.lock || (A && A.lk)) ? '🔒 Тест заблоковано вчителем через вихід зі сторінки. Зачекайте, доки вчитель розблокує.' : '';
+    const isLocked = () => S.state === 'pause' || !!CTL.lock || !!(A && A.lk) || (QZON && !quizOpen());
 
     on(T('sessions/' + SID), 'value', s => {
       const v = s.val(); if (!v) return; S = v;
@@ -317,7 +319,12 @@
     function lobby() {
       if (started || !A) return;
       const st = S.set || {};
-      const rules = [
+      const rules = st.quiz ? [
+        '🏆 Вікторина: питань ' + S.order.length + ', учитель відкриває їх по одному.',
+        'На кожне питання — ' + st.quiz.d + ' с (у деяких може бути інакше). Відповідайте, поки йде таймер.',
+        'Правильна відповідь — від 500 до 1000 очок: що швидше, то більше.',
+        'Після кожного питання побачите, чи правильно, свої очки й місце.'
+      ] : [
         'Питань: ' + GR.qset(S, 'n', SK).length + (st.limit ? ' · час: ' + Math.round(st.limit / 60) + ' хв' : ' · без обмеження часу'),
         st.pace === 'teacher' ? 'Питання відкриває вчитель, по одному для всіх.' : (st.back === false ? 'Повертатися до попередніх питань не можна.' : 'Між питаннями можна переходити вільно.'),
         st.fx && st.fx !== 'off' ? 'Виходи зі сторінки тесту (інша вкладка, застосунок, вікно) фіксуються, і вчитель їх бачить.' : '',
@@ -329,7 +336,7 @@
         el('div', { class: 'eyebrow' }, (ME.cls || S.clsName || '') + ' · ' + fullName(ME)), el('h1', {}, S.title), S.topic ? el('p', { class: 'mu' }, S.topic) : '',
         st.desc ? mdEl(st.desc) : '',
         el('ul', { class: 'rules' }, rules.map(r => el('li', {}, r))),
-        el('div', { class: 'lobby' }, el('div', { class: 'pulse' }), S.state === 'pause' ? 'Тест призупинено. Зачекайте…' : 'Очікуємо, коли вчитель розпочне тест…'),
+        el('div', { class: 'lobby' }, el('div', { class: 'pulse' }), S.state === 'pause' ? 'Тест призупинено. Зачекайте…' : st.quiz ? 'Очікуємо, коли вчитель розпочне вікторину…' : 'Очікуємо, коли вчитель розпочне тест…'),
         el('button', { class: 'g small', onclick: async () => { if (await ask('Вийти?', 'Ви зможете повернутися за тим самим кодом.', 'Вийти')) { offAll(); location.href = location.pathname } } }, 'Це не я / вийти')));
     }
 
@@ -345,7 +352,8 @@
       const mine = GR.qset(S, A.seed, A.sk), order = st.pace === 'teacher' || st.shufQ === false ? mine : shuffled(mine, A.seed + '|Q');
       builtSeed = A.seed;
       clear();
-      const root = el('div', { class: 'proot' }); $app.append(root);
+      const qbar = QZON ? el('div', { class: 'qzbar', role: 'status', 'aria-live': 'polite' }) : null;
+      const root = el('div', { class: 'proot' }); if (qbar) $app.append(qbar); $app.append(root);
       const ans = {}; for (const id in (A.ans || {})) ans[id] = A.ans[id].v;
       // дозаписати відповіді, які не дійшли до сервера минулого разу (зв’язок зник, сторінку закрили)
       const lp = lsGet(PK) || {};
@@ -385,8 +393,35 @@
         },
         onNav(i) { aRef.child('cur').set(i).catch(() => { }); if (nvN++ < 400 && lastNv !== i) { lastNv = i; aRef.child('nv').push({ q: i + 1, a: SV() }).catch(() => { }) } },
         onFlag(list) { aRef.child('fl').set(list.length ? list : null).catch(() => { }) },
-        onSubmit: why => finish(why)
+        onSubmit: why => finish(why), quiz: QZON
       });
+      if (QZON) {      // 🏆 вікторина: рядок стану над питанням
+        let MYR = null, lastTxt = '';
+        on(T('qzr/' + SID + '/u/' + UID), 'value', x => { MYR = x.val() });
+        const upd = () => {
+          if (!player) return;
+          const ph = S.qph || 'w', id = S.qid, q = S.qs[id] || {}, left = (S.qt0 || 0) + (S.qd || 20) * 1000 - now();
+          root.style.display = ph === 'w' ? 'none' : '';
+          player.setLocked(isLocked(), lockMsg());
+          let cls = 'qzbar', parts;
+          if (ph === 'w') parts = ['🏆 Приготуйтеся! Учитель ось-ось відкриє перше питання.'];
+          else if (ph === 'q' && left > 0) {
+            const has = !GR.isEmpty(q.t, player.answers()[id]);
+            cls += ' run' + (left < 5000 ? ' crit' : '');
+            parts = [el('b', { class: 'qzsec mono' }, String(Math.ceil(left / 1000))), el('span', {}, has ? '✓ Відповідь прийнято — можна змінити, поки йде час' : 'Оберіть відповідь'), el('i', { class: 'qzfill', style: { width: Math.max(0, left / ((S.qd || 20) * 10)) + '%' } })];
+          } else if (ph === 'q') parts = ['⏱ Час вийшов! Зачекайте на результат…'];
+          else {
+            const r = MYR && MYR.q && MYR.q[id];
+            if (q.t === 'poll') parts = ['📊 Дякуємо за відповідь!'];
+            else if (!r) parts = ['Рахуємо очки…'];
+            else { cls += ' st-' + r.st; parts = [el('b', {}, r.st === 'ok' ? '✓ Правильно!' : r.st === 'part' ? '½ Частково' : r.st === 'none' ? '— Без відповіді' : '✗ Неправильно'), el('span', { class: 'mono' }, ' +' + r.p), el('span', {}, ' · разом ' + MYR.p + ' · місце ' + MYR.pl + ' з ' + MYR.of)] }
+          }
+          const key = cls + '|' + parts.map(x => typeof x === 'string' ? x : x.textContent + (x.style ? x.style.width : '')).join('|');
+          if (key === lastTxt) return; lastTxt = key;
+          qbar.className = cls; qbar.textContent = ''; parts.forEach(x => qbar.append(x));
+        };
+        const qt = setInterval(upd, 250); subs.push(() => clearInterval(qt)); upd();
+      }
       player.setLocked(isLocked(), lockMsg());
       if (S.reveal) player.setReveal(S.reveal);
       setSave();
@@ -477,6 +512,22 @@
     box.append(list);
   }
 
+  /* 🏆 підсумок вікторини: місце, очки, трійка лідерів */
+  function quizFinal(box, wait) {
+    wait.textContent = 'Підсумки з’являться за мить…';
+    let ME = null, TOP = null;
+    const draw = () => {
+      if (!TOP) return;
+      wait.textContent = ''; box.textContent = '';
+      if (ME) box.append(el('div', { class: 'card score' }, el('div', { class: 'gr' }, el('span', {}, 'Місце'), el('b', {}, String(ME.pl))),
+        el('div', {}, el('div', { class: 'big2' }, ME.p + ' очок'), el('div', { class: 'mu' }, 'з ' + ME.of + ' учасників · правильних: ' + ME.ok + ' з ' + ME.n))));
+      const l = (TOP.l || []).slice(0, 3), med = ['🥇', '🥈', '🥉'];
+      box.append(el('div', { class: 'card' }, el('h2', { style: { marginTop: 0 } }, '🏆 Переможці'), l.map((x, i) => el('div', { class: 'qzrow' }, el('span', { class: 'qzpl' }, med[i] || String(x.pl)), el('span', { class: 'grow' }, x.n), el('b', { class: 'mono' }, String(x.p))))));
+    };
+    on(T('qzr/' + SID + '/top'), 'value', x => { TOP = x.val(); draw() });
+    on(T('qzr/' + SID + '/u/' + UID), 'value', x => { ME = x.val(); draw() });
+  }
+
   /* ---------- 6. після здачі ---------- */
   function endedScreen(n, why) {
     offAll();
@@ -504,6 +555,7 @@
     if (n > 1) more.append(el('div', { class: 'row', style: { justifyContent: 'center', margin: '10px 0' } }, el('span', { class: 'mu small' }, 'Спроби:'),
       Array.from({ length: n }, (_, i) => el('button', { class: 'g small' + (i + 1 === n ? ' on' : ''), onclick: () => endedScreen(i + 1) }, String(i + 1)))));
     if (S.mode === 'train') { box.querySelector('h1').textContent = 'Тренування завершено'; return trainResult(n, res) }
+    if (st.quiz) { box.querySelector('h1').textContent = '🏁 Вікторину завершено'; box.querySelector('.big').textContent = '🏆'; return quizFinal(res, wait) }
     if (st.poll) { box.querySelector('h1').textContent = 'Дякуємо за відповіді!'; wait.textContent = 'Ваші відповіді збережено.'; return }
     const whyNot = () => st.show === 'none' ? 'Відповіді надіслано вчителю.' :
       st.when === 'close' && S.closesAt ? 'Результати з’являться після закриття тесту: ' + fmtDT(S.closesAt) + '.' :

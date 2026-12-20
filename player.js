@@ -40,7 +40,7 @@ function Player(root, o) {
     el('button', { type: 'button', class: 'subb wide', onclick: () => askSubmit() }, 'Здати тест'));
   const foot = el('footer', { class: 'pfoot' }, prevB, gridB, nextB);
   const main = el('div', { class: 'pmain' }, lockBox, qbox);
-  const wrap = el('div', { class: 'player' + (teacherPace ? ' tpace' : '') + (fwd ? ' fwd' : '') }, head, prog, el('div', { class: 'pbody' }, main, gridWrap), foot);
+  const wrap = el('div', { class: 'player' + (teacherPace ? ' tpace' : '') + (fwd ? ' fwd' : '') + (o.quiz ? ' quiz' : '') }, head, prog, el('div', { class: 'pbody' }, main, gridWrap), foot);
   root.textContent = ''; root.append(wrap);
 
   function toggleGrid(force) {
@@ -73,7 +73,7 @@ function Player(root, o) {
       el('span', { class: 'qno', 'aria-label': 'Питання ' + (st.i + 1) + ' з ' + N }, 'Питання ', el('b', {}, String(st.i + 1)), ' з ', el('b', {}, String(N))),
       q.t === 'poll' ? el('span', { class: 'pts' }, '📊 без оцінки') : el('span', { class: 'pts mono' }, fmtNum(pts) + ' ' + (pts === 1 ? 'бал' : pts > 1 && pts < 5 && pts % 1 === 0 ? 'бали' : 'балів')),
       limOf(id) ? qtimer : '',
-      teacherPace || fwd ? '' : flagB));
+      teacherPace || fwd || o.quiz ? '' : flagB));
     qbox.append(mdEl(q.t === 'calc' ? GR.calcText(q, GR.calcVals(q, o.seed)) : q.text, 'qtext'));
     if (q.img) {
       const im = el('img', { src: q.img, alt: 'Зображення до питання', class: 'qimg', loading: 'eager', draggable: 'false' });
@@ -240,7 +240,7 @@ function Player(root, o) {
     setSaved(s) { saveEl.textContent = s === 'ok' ? '✓ Збережено' : s === 'wait' ? 'Зберігаю…' : s === 'off' ? '⚠ Немає зв’язку — відповіді збережуться пізніше' : ''; saveEl.className = 'save ' + (s || '') },
     setLocked(on, msg) {
       on = !!on; if (on === st.locked && (msg || '') === lockBox.textContent) return;     // без змін — не перемальовувати (щоб не губити вибір картки чи фокус)
-      st.locked = on; lockBox.style.display = on ? '' : 'none'; lockBox.textContent = msg || '';
+      st.locked = on; lockBox.style.display = on && msg ? '' : 'none'; lockBox.textContent = msg || '';
       wrap.classList.toggle('locked', on); drawQ();
     },
     setCur(k) { if (k === st.i) return; st.i = Math.max(0, Math.min(N - 1, k)); drawQ(); drawGrid() },

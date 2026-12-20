@@ -10,7 +10,7 @@ async function launchDialog(tid) {
   const csel = el('select', {}, cls.length ? cls.map(c => el('option', { value: c.k }, c.name + ' (' + c.n + ' уч.)')) : el('option', { value: '' }, 'Класів немає — створіть клас у Клас-коді'));
   const PER = D.per && D.per.map && TA.classes[D.per.cls] ? D.per : null;     // «кожному своє»: лише той клас, для якого зібрано помилки
   if (PER) { csel.value = PER.cls; csel.disabled = true }
-  const mode = el('select', {}, el('option', { value: 'live' }, 'Наживо — я на уроці, бачу все в кабінеті'), el('option', { value: 'window' }, 'Вікно часу — учні проходять самостійно в заданий проміжок'), el('option', { value: 'train' }, '🎯 Тренування — без оцінки, з перевіркою кожної відповіді'));
+  const mode = el('select', {}, el('option', { value: 'live' }, 'Наживо — я на уроці, бачу все в кабінеті'), el('option', { value: 'window' }, 'Вікно часу — учні проходять самостійно в заданий проміжок'), el('option', { value: 'train' }, '🎯 Тренування — без оцінки, з перевіркою кожної відповіді'), el('option', { value: 'quiz' }, '🏆 Вікторина — питання по одному на час, бали за швидкість, таблиця лідерів'));
   /* поля «Вікна часу» */
   const t0 = new Date(); t0.setSeconds(0, 0);
   const t1 = new Date(t0.getTime() + 7 * 864e5); t1.setHours(23, 59, 0, 0);
@@ -39,7 +39,16 @@ async function launchDialog(tid) {
     el('label', {}, 'Показувати правильну відповідь', triesSel),
     el('label', { class: 'chk' }, trNo, 'Без кінцевої дати'), el('label', {}, 'Закрити', trClose),
     el('p', { class: 'banner warn small' }, '⚠ У тренуванні правильні відповіді доступні на пристрої учня. Не проводьте потім контрольну на тих самих питаннях — зробіть копію тесту з іншими питаннями або числами.'));
-  mode.onchange = () => { winBox.style.display = mode.value === 'window' ? '' : 'none'; trBox.style.display = mode.value === 'train' ? '' : 'none' };
+  /* поля вікторини */
+  const qzD = el('select', { style: { width: 'auto' } }, [10, 15, 20, 30, 45, 60, 90].map(n => el('option', { value: n, selected: n === 20 }, n + ' с')));
+  const qzRec = el('input', { type: 'checkbox' });
+  const hasEssay = D.order.some(id => D.qs[id] && D.qs[id].t === 'essay');
+  const qzBox = el('div', { class: 'fieldset', style: { display: 'none' } }, el('legend', {}, '🏆 Вікторина'),
+    el('p', { class: 'mu small', style: { marginTop: 0 } }, 'Ви відкриваєте питання по одному, усі відповідають одночасно. За правильну відповідь — від 500 до 1000 очок: що швидше, то більше. Після кожного питання — правильна відповідь і таблиця лідерів, наприкінці — п’єдестал. Кнопка «⛶ Проектор» показує все на весь екран.'),
+    el('label', {}, 'Час на кожне питання', qzD), el('p', { class: 'mu small' }, 'Якщо в питанні задано власний «Ліміт часу», діє він.'),
+    el('label', { class: 'chk' }, qzRec, 'Записати оцінку в журнал (за відсотком правильних відповідей, не за очками)'),
+    hasEssay ? el('p', { class: 'banner warn small' }, 'Розгорнуті відповіді у вікторині пропускаються.') : '');
+  mode.onchange = () => { winBox.style.display = mode.value === 'window' ? '' : 'none'; trBox.style.display = mode.value === 'train' ? '' : 'none'; qzBox.style.display = mode.value === 'quiz' ? '' : 'none' };
   let S = Object.assign({}, DEF_SET, D.set || {});
   const sumEl = el('div', { class: 'mu small' });
   const sumUpd = () => { sumEl.textContent = (S.pace === 'teacher' ? 'Темп за вчителем' : 'Вільний темп') + ' · ' + (S.limit ? Math.round(S.limit / 60) + ' хв' : 'без ліміту часу') + ' · виходи: ' + ({ off: 'не фіксуються', log: 'фіксуються', warn: 'попередження', lock: 'блокування після ' + S.fxN, submit: 'автоздача після ' + S.fxN })[S.fx] + ' · учень бачить: ' + ({ none: 'нічого', score: 'бал і оцінку', marks: '+ правильні/ні', keys: '+ відповіді' })[S.show] + (S.show !== 'none' ? (S.when === 'pub' ? ' (після публікації)' : ' (одразу)') : '') };
@@ -53,7 +62,7 @@ async function launchDialog(tid) {
     bad.length ? el('div', { class: 'banner warn' }, '⚠ Є що виправити в питаннях: ' + bad.join(', ') + '. Можна запускати, але перевірте ці питання.') : '',
     el('label', {}, 'Клас', csel),
     PER ? el('div', { class: 'banner small' }, '👤 Кожному своє: ' + Object.keys(PER.map).length + ' учнів отримають лише свої питання. Інші учні й гості увійти не зможуть.') : '',
-    el('label', {}, 'Режим', mode), winBox, trBox,
+    el('label', {}, 'Режим', mode), winBox, trBox, qzBox,
     el('label', { class: 'chk', title: 'Учень вводить свій постійний PIN-код — ніхто не зайде під чужим ім’ям. Гості без PIN не зможуть увійти.' }, pinCb, '🔑 Вимагати PIN учня при вході (контрольна)'), pinInfo,
     el('div', { class: 'fieldset' }, el('legend', {}, 'Налаштування'), sumEl, el('button', { class: 'g small', style: { marginTop: '8px' }, onclick: async () => { const s = await settingsModal({ set: S }, null, true); if (s) { S = s; sumUpd() } } }, '⚙ Змінити для цього запуску')),
     hasDraw ? el('p', { class: 'mu small' }, '🎲 У тесті є випадкова вибірка: кожен учень отримає свій набір питань. Темп «за вчителем» для такого тесту недоступний — буде вільний.') : '',
@@ -78,7 +87,8 @@ async function launchDialog(tid) {
         W = { opensAt: Date.now(), closesAt: trNo.checked ? 0 : fromLocalInput(trClose.value), tries: +triesSel.value };
         if (W.closesAt && W.closesAt <= Date.now()) { err.textContent = 'Дата закриття має бути в майбутньому'; go.disabled = false; go.textContent = '▶ Створити запуск'; return }
       }
-      const sid = await createSession(tid, Object.assign({}, D, { per: PER }), csel.value, mode.value, Object.assign({}, S, { pin: pinCb.checked || null }), W);
+      if (mode.value === 'quiz') W = { quiz: { d: +qzD.value, rec: qzRec.checked } };
+      const sid = await createSession(tid, Object.assign({}, D, { per: PER }), csel.value, mode.value === 'quiz' ? 'live' : mode.value, Object.assign({}, S, { pin: pinCb.checked || null }), W);
       m.close(); location.hash = '#run/' + sid;
     } catch (e) { err.textContent = 'Не вдалося: ' + AE(e); go.disabled = false; go.textContent = '▶ Створити запуск' }
   };
@@ -90,12 +100,15 @@ async function createSession(tid, D, cid, mode, S, W) {
   if (!code) throw new Error('Не вдалося підібрати вільний код, спробуйте ще раз');
   const sid = T('sessions').push().key;
   const X = await BANK.expand(D);
-  const qs = {}, keys = {}, hints = {}, order = X.order.filter(id => X.qs[id]);
+  const QZM = mode === 'live' && W && W.quiz;
+  const qs = {}, keys = {}, hints = {}, order = X.order.filter(id => X.qs[id] && !(QZM && X.qs[id].t === 'essay'));
   order.forEach(id => { const { pub, key, hint } = splitQ(X.qs[id]); qs[id] = pub; keys[id] = key; if (hint) hints[id] = { t: hint } });
   const set = Object.assign({}, S); if (X.draw.length) set.pace = 'free'; if (set.pace === 'teacher') set.shufQ = false;
   let per = null;
   if (D.per && D.per.cls === cid) { per = {}; for (const sk in D.per.map) { const l = [].concat(D.per.map[sk] || []).filter(id => order.indexOf(id) >= 0); if (l.length) per[sk] = l } set.pace = 'free' }
   if (mode === 'live') set.att = 1;
+  if (QZM && (X.draw.length || (D.per && D.per.map))) throw new Error('вікторина можлива лише тоді, коли всі учні отримують ті самі питання (без випадкової вибірки й персональних наборів)');
+  if (QZM) { set.quiz = W.quiz; set.pace = 'teacher'; set.shufQ = false; set.shufO = false; set.instant = false; set.show = 'none'; set.limit = 0; set.back = true; if (set.fx === 'lock' || set.fx === 'submit') set.fx = 'log' } else delete set.quiz;
   const pollOnly = order.length && order.every(id => qs[id].t === 'poll');     // лише опитування: без оцінки, журналу й Telegram
   if (pollOnly) { set.poll = true; set.show = 'none'; set.tg = false } else delete set.poll;
   if (mode === 'train') { set.att = 10; set.tries = W.tries; set.pace = 'free'; set.instant = false; set.show = 'keys'; set.when = 'now'; set.tg = false; delete set.gap; delete set.keep; if (set.fx === 'lock' || set.fx === 'submit') set.fx = 'log' }
@@ -108,9 +121,10 @@ async function createSession(tid, D, cid, mode, S, W) {
   if (mode === 'window') { u['tests/sessions/' + sid].opensAt = W.opensAt; u['tests/sessions/' + sid].closesAt = W.closesAt; u['tests/win/' + sid] = { o: TA.uid, c: W.closesAt } }
   u['tests/skeys/' + sid] = { o: TA.uid, k: keys };
   u['tests/codes/' + code] = { s: sid, o: TA.uid };
-  u['tests/my/' + TA.uid + '/' + sid] = { title: D.title || 'Тест', topic: D.topic || '', cls: clsName, cid, mode, state: mode === 'live' ? 'lobby' : 'run', code, created: SV(), tid, n: GR.qset({ order, draw: X.draw }, 'n').length, opensAt: W ? W.opensAt : null, closesAt: W ? W.closesAt : null };
+  u['tests/my/' + TA.uid + '/' + sid] = { title: D.title || 'Тест', topic: D.topic || '', cls: clsName, cid, mode, state: mode === 'live' ? 'lobby' : 'run', code, created: SV(), tid, n: GR.qset({ order, draw: X.draw }, 'n').length, opensAt: W && W.opensAt != null ? W.opensAt : null, closesAt: W && W.closesAt != null ? W.closesAt : null };
   if (mode === 'train') u['tests/my/' + TA.uid + '/' + sid].tries = W.tries;
   if (set.poll) u['tests/my/' + TA.uid + '/' + sid].poll = true;
+  if (QZM) Object.assign(u['tests/my/' + TA.uid + '/' + sid], { quiz: true, rec: !!W.quiz.rec });
   await db.ref().update(u);
   return sid;
 }
@@ -135,7 +149,7 @@ function runsView() {
     ids.forEach(id => {
       const r = v[id], st = ST[r.state] || ['', r.state];
       list.append(el('div', { class: 'litem' },
-        el('div', { class: 'lt' }, el('b', {}, r.title), el('span', { class: 'mu small' }, [r.cls, r.created ? fmtDate(r.created) + ' ' + fmtHM(r.created) : '', r.mode === 'live' ? 'наживо' : r.mode === 'train' ? '🎯 тренування' + (r.closesAt ? ' до ' + fmtDT(r.closesAt) : '') : 'вікно: ' + (r.opensAt ? fmtDT(r.opensAt) : '') + ' – ' + (r.closesAt ? fmtDT(r.closesAt) : 'без кінця'), 'код ' + r.code].filter(Boolean).join(' · '))),
+        el('div', { class: 'lt' }, el('b', {}, r.title), el('span', { class: 'mu small' }, [r.cls, r.created ? fmtDate(r.created) + ' ' + fmtHM(r.created) : '', r.mode === 'live' ? (r.quiz ? '🏆 вікторина' : 'наживо') : r.mode === 'train' ? '🎯 тренування' + (r.closesAt ? ' до ' + fmtDT(r.closesAt) : '') : 'вікно: ' + (r.opensAt ? fmtDT(r.opensAt) : '') + ' – ' + (r.closesAt ? fmtDT(r.closesAt) : 'без кінця'), 'код ' + r.code].filter(Boolean).join(' · '))),
         el('span', { class: 'chip' }, st[0] + ' ' + st[1]),
         el('button', { class: 'small', onclick: () => location.hash = '#run/' + id }, 'Відкрити'),
         el('button', { class: 'ib', title: 'Архів JSON', 'aria-label': 'Завантажити архів', onclick: () => archiveSession(id) }, '⬇'),

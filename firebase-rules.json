@@ -321,8 +321,8 @@
               ".validate": "newData.hasChildren(['sk','n','st'])",
               "ans": {
                 "$q": {
-                  ".write": "auth != null && (auth.uid === $uid || root.child('tests/alias/'+$sid+'/'+auth.uid+'/u').val() === $uid) && data.parent().parent().child('st').val() === 'run' && data.parent().parent().child('lk').val() !== true && root.child('tests/ctl/'+$sid+'/'+$uid+'/lock').val() !== true && root.child('tests/sessions/'+$sid).child('state').val() === 'run' && (((root.child('tests/sessions/'+$sid).child('mode').val() === 'window' || root.child('tests/sessions/'+$sid).child('mode').val() === 'train') && ((!root.child('tests/sessions/'+$sid).child('set/limit').exists() || root.child('tests/sessions/'+$sid).child('set/limit').val() === 0 || (now < data.parent().parent().child('t0').val() + root.child('tests/sessions/'+$sid).child('set/limit').val() * 1000 + 30000 || (root.child('tests/ctl/'+$sid+'/'+$uid+'/extra').isNumber() && now < data.parent().parent().child('t0').val() + root.child('tests/sessions/'+$sid).child('set/limit').val() * 1000 + root.child('tests/ctl/'+$sid+'/'+$uid+'/extra').val() + 30000))) && (!root.child('tests/sessions/'+$sid).child('closesAt').exists() || root.child('tests/sessions/'+$sid).child('closesAt').val() === 0 || (now < root.child('tests/sessions/'+$sid).child('closesAt').val() + 30000 || (root.child('tests/ctl/'+$sid+'/'+$uid+'/extra').isNumber() && now < root.child('tests/sessions/'+$sid).child('closesAt').val() + root.child('tests/ctl/'+$sid+'/'+$uid+'/extra').val() + 30000))))) || (!(root.child('tests/sessions/'+$sid).child('mode').val() === 'window' || root.child('tests/sessions/'+$sid).child('mode').val() === 'train') && (!root.child('tests/sessions/'+$sid).child('endAt').exists() || root.child('tests/sessions/'+$sid).child('endAt').val() === 0 || (now < root.child('tests/sessions/'+$sid).child('endAt').val() + 30000 || (root.child('tests/ctl/'+$sid+'/'+$uid+'/extra').isNumber() && now < root.child('tests/sessions/'+$sid).child('endAt').val() + root.child('tests/ctl/'+$sid+'/'+$uid+'/extra').val() + 30000)))))",
-                  ".validate": "!newData.exists() || (root.child('tests/sessions/'+$sid).child('qs/'+$q).exists() && newData.hasChildren(['v']))"
+                  ".write": "auth != null && (auth.uid === $uid || root.child('tests/alias/'+$sid+'/'+auth.uid+'/u').val() === $uid) && data.parent().parent().child('st').val() === 'run' && data.parent().parent().child('lk').val() !== true && root.child('tests/ctl/'+$sid+'/'+$uid+'/lock').val() !== true && root.child('tests/sessions/'+$sid).child('state').val() === 'run' && (((root.child('tests/sessions/'+$sid).child('mode').val() === 'window' || root.child('tests/sessions/'+$sid).child('mode').val() === 'train') && ((!root.child('tests/sessions/'+$sid).child('set/limit').exists() || root.child('tests/sessions/'+$sid).child('set/limit').val() === 0 || (now < data.parent().parent().child('t0').val() + root.child('tests/sessions/'+$sid).child('set/limit').val() * 1000 + 30000 || (root.child('tests/ctl/'+$sid+'/'+$uid+'/extra').isNumber() && now < data.parent().parent().child('t0').val() + root.child('tests/sessions/'+$sid).child('set/limit').val() * 1000 + root.child('tests/ctl/'+$sid+'/'+$uid+'/extra').val() + 30000))) && (!root.child('tests/sessions/'+$sid).child('closesAt').exists() || root.child('tests/sessions/'+$sid).child('closesAt').val() === 0 || (now < root.child('tests/sessions/'+$sid).child('closesAt').val() + 30000 || (root.child('tests/ctl/'+$sid+'/'+$uid+'/extra').isNumber() && now < root.child('tests/sessions/'+$sid).child('closesAt').val() + root.child('tests/ctl/'+$sid+'/'+$uid+'/extra').val() + 30000))))) || (!(root.child('tests/sessions/'+$sid).child('mode').val() === 'window' || root.child('tests/sessions/'+$sid).child('mode').val() === 'train') && (!root.child('tests/sessions/'+$sid).child('endAt').exists() || root.child('tests/sessions/'+$sid).child('endAt').val() === 0 || (now < root.child('tests/sessions/'+$sid).child('endAt').val() + 30000 || (root.child('tests/ctl/'+$sid+'/'+$uid+'/extra').isNumber() && now < root.child('tests/sessions/'+$sid).child('endAt').val() + root.child('tests/ctl/'+$sid+'/'+$uid+'/extra').val() + 30000))))) && (!root.child('tests/sessions/'+$sid).child('set/quiz').exists() || (root.child('tests/sessions/'+$sid).child('qph').val() === 'q' && root.child('tests/sessions/'+$sid).child('qid').val() === $q && now <= root.child('tests/sessions/'+$sid).child('qt0').val() + root.child('tests/sessions/'+$sid).child('qd').val() * 1000 + 1500))",
+                  ".validate": "!newData.exists() || (root.child('tests/sessions/'+$sid).child('qs/'+$q).exists() && newData.hasChildren(['v']) && (!root.child('tests/sessions/'+$sid).child('set/quiz').exists() || newData.child('at').val() === now))"
                 }
               },
               "st": {
@@ -456,6 +456,20 @@
             "$q": {
               ".write": "auth != null && (auth.uid === $uid || root.child('tests/alias/'+$sid+'/'+auth.uid+'/u').val() === $uid) && !data.exists() && root.child('tests/sessions/'+$sid).exists() && root.child('tests/sessions/'+$sid).child('state').val() !== 'done' && root.child('tests/hints/'+$sid+'/q/'+$q).exists()",
               ".validate": "newData.val() === now"
+            }
+          }
+        }
+      },
+      "qzr": {
+        "$sid": {
+          ".read": "auth != null && root.child('tests/sessions/'+$sid).child('o').val() === auth.uid",
+          ".write": "auth != null && root.child('tests/sessions/'+$sid).child('o').val() === auth.uid",
+          "top": {
+            ".read": "auth != null"
+          },
+          "u": {
+            "$uid": {
+              ".read": "auth != null && (auth.uid === $uid || root.child('tests/alias/'+$sid+'/'+auth.uid+'/u').val() === $uid)"
             }
           }
         }
