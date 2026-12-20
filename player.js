@@ -3,8 +3,12 @@
 function Player(root, o) {
   const st = {
     i: 0, ans: Object.assign({}, o.answers || {}), flags: new Set(o.flags || []), locked: false, done: false, live: {}, rendered: null, curQ: o.curQ,
-    spent: Object.assign({}, o.spent || {}), sent: {}           // секунди на кожному питанні (лише поки сторінка видима)
+    spent: Object.assign({}, o.spent || {}), sent: {},          // секунди на кожному питанні (лише поки сторінка видима)
+    hint: Object.assign({}, o.hintTexts || {})                    // відкриті підказки: {id: текст}
   };
+  const TR = o.train || null;                                    // тренування: {tries, keys, state: {id: {n, ok, rv, last}}, onCheck}
+  if (TR) { TR.state = TR.state || {}; for (const id in TR.state) { const r = TR.state[id]; if (r.ok && r.last !== 'seen') st.live[id] = 'ok'; else if (r.rv) st.live[id] = 'bad' } }
+  const trDone = id => !!(TR && TR.state[id] && (TR.state[id].ok || TR.state[id].rv));
   const order = o.order.slice();
   const N = order.length;
   const teacherPace = o.pace === 'teacher';
@@ -77,14 +81,17 @@ function Player(root, o) {
       qbox.append(el('figure', { class: 'qfig' }, im, el('button', { type: 'button', class: 'g small zoomb', onclick: () => zoom(q.img) }, '🔍 Збільшити')));
     }
     if (expired(id)) qbox.append(el('div', { class: 'banner warn small' }, '⏱ Час на це питання вийшов — відповідь зафіксовано.'));
-    const ro = st.locked || st.done || o.ro || expired(id);
+    const ro = st.locked || st.done || o.ro || expired(id) || trDone(id);
+    const showKey = o.reveal && o.reveal[id] ? o.reveal[id] : trDone(id) && q.t !== 'essay' ? TR.keys[id] || null : null;
     const r = QV.render(q, {
-      value: st.ans[id], seed: o.seed, shuffle: o.shuffleOpts !== false, ro, key: o.reveal && o.reveal[id] ? o.reveal[id] : null,
+      value: st.ans[id], seed: o.seed, shuffle: o.shuffleOpts !== false, ro, key: showKey,
       onChange: v => { st.ans[id] = v; o.onAnswer && o.onAnswer(id, v); drawGrid() }
     });
     st.rendered = r;
     qbox.append(el('div', { class: 'qctl' }, r.el));
-    if (st.live[id]) qbox.append(el('div', { class: 'livefb st-' + st.live[id] }, ST_SYM[st.live[id]] + ' ' + ST_LBL[st.live[id]]));
+    if (st.live[id] && !TR) qbox.append(el('div', { class: 'livefb st-' + st.live[id] }, ST_SYM[st.live[id]] + ' ' + ST_LBL[st.live[id]]));
+    if (q.hq && !teacherPace) qbox.append(hintEl(id, q, ro));
+    if (TR) qbox.append(trainEl(id, q));
     if (!teacherPace) qbox.append(el('div', { class: 'qnavd' },     // кнопки під питанням на широкому екрані (на телефоні — нижня панель)
       !fwd && st.i > 0 ? el('button', { type: 'button', class: 'g', onclick: () => go(st.i - 1) }, '← Назад') : el('span'),
       el('button', { type: 'button', onclick: () => st.i < N - 1 ? forward() : askSubmit() }, st.i < N - 1 ? 'Далі →' : 'Завершити')));
@@ -95,6 +102,47 @@ function Player(root, o) {
     o.onNav && o.onNav(st.i, id);
     if (st.prevId && st.prevId !== id) report(st.prevId, true);
     st.prevId = id;
+  }
+  /* 💡 підказка: відкривається за підтвердженням, знижує бал питання */
+  function hintEl(id, q, ro) {
+    const k = q.hk == null ? 70 : +q.hk;
+    if (st.hint[id] != null) return el('div', { class: 'hintbox' }, el('b', {}, '💡 Підказка'), mdEl(st.hint[id]), k < 100 ? el('div', { class: 'mu small' }, 'Це питання зараховується на ' + k + ' % балів.') : '');
+    if (ro || !o.openHint) return '';
+    return el('button', { type: 'button', class: 'g small hintb', onclick: async e => {
+      if (!(await ask('Відкрити підказку?', k < 100 ? 'Після підказки це питання зараховується лише на ' + k + ' % балів. Скасувати це вже не можна.' : 'Підказка не знижує бал.', 'Відкрити'))) return;
+      e.target.disabled = true;
+      const t = await o.openHint(id).catch(() => null);
+      if (t == null) { e.target.disabled = false; toast('Не вдалося відкрити підказку. Перевірте зв’язок.', 'err'); return }
+      st.hint[id] = t; if (order[st.i] === id) drawQ();
+    } }, '💡 Підказка' + (k < 100 ? ' (−' + (100 - k) + ' %)' : ''));
+  }
+  /* 🎯 тренування: перевірка відповіді одразу, пояснення, правильна відповідь після кількох невдалих спроб */
+  function trainEl(id, q) {
+    const rec = TR.state[id] || { n: 0 }, k = TR.keys[id] || {};
+    const box = el('div', { class: 'trbox' });
+    const expl = k.ex ? el('div', { class: 'expl' }, '💡 ', k.ex) : '';
+    if (rec.ok && rec.last === 'seen') box.append(el('div', { class: 'trres' }, '📝 Зразок відповіді'), k.sample ? mdEl(k.sample) : el('div', { class: 'mu' }, 'Учитель не додав зразка.'), k.crit ? el('div', { class: 'mu small' }, 'На що зважати: ' + k.crit) : '', expl);
+    else if (rec.ok) box.append(el('div', { class: 'trres st-ok' }, '✓ Правильно!' + (rec.n > 1 ? ' (з ' + rec.n + '-ї спроби)' : '')), expl);
+    else if (rec.rv) box.append(el('div', { class: 'trres st-bad' }, '✗ Правильну відповідь показано вище (позначено зеленим).'), expl);
+    else {
+      const left = TR.tries ? TR.tries - rec.n : 0;
+      if (rec.last) box.append(el('div', { class: 'trres st-' + rec.last }, rec.last === 'part' ? '½ Частково правильно.' : '✗ Неправильно.', TR.tries ? ' Залишилося спроб: ' + left + '.' : ' Спробуйте ще раз.'));
+      box.append(el('button', { type: 'button', class: 'ok', disabled: st.locked || st.done, onclick: () => answered(id) ? check(id) : toast('Спершу дайте відповідь', 'warn') }, q.t === 'essay' ? '📝 Показати зразок' : '✔ Перевірити'));
+    }
+    return box;
+  }
+  function check(id) {
+    const q = o.qs[id], k = TR.keys[id] || {}, rec = TR.state[id] = Object.assign({ n: 0 }, TR.state[id]);
+    rec.n++;
+    if (q.t === 'essay') { rec.ok = 1; rec.last = 'seen' }
+    else {
+      const f = GR.frac(q, k, st.ans[id], null, o.seed), s = GR.status(q, f, st.ans[id]);
+      rec.last = s;
+      if (s === 'ok') { rec.ok = 1; st.live[id] = 'ok' }
+      else if (TR.tries && rec.n >= TR.tries) { rec.rv = 1; st.live[id] = 'bad' }
+    }
+    TR.onCheck && TR.onCheck(id, rec);
+    drawQ(); drawGrid();
   }
   function go(k) {
     if (teacherPace) return;
@@ -199,6 +247,8 @@ function Player(root, o) {
     setLive(map) { map = map || {}; if (JSON.stringify(map) === JSON.stringify(st.live)) return; const id = order[st.i], cur = st.live[id] !== map[id]; st.live = map; if (cur) drawQ(); drawGrid() },
     setReveal(map) { if (JSON.stringify(map || null) === JSON.stringify(o.reveal || null)) return; o.reveal = map; drawQ() },
     setAnswer(id, v) { st.ans[id] = v; if (order[st.i] === id && st.rendered) st.rendered.set(v); drawGrid() },
+    trainState: () => TR ? Object.assign({}, TR.state) : null,
+    hints: () => Object.assign({}, st.hint),
     answers: () => Object.assign({}, st.ans),
     cur: () => st.i,
     finish() { if (order[st.i]) report(order[st.i], true); st.done = true; clearInterval(tmr); removeEventListener('keydown', onKey); document.removeEventListener('visibilitychange', onVis) },

@@ -330,7 +330,9 @@ var GR = (function () {
 
   /* Оцінювання спроби.
      qs — {id: питання}, order — [id…], keys — {id: ключ}, ans — {id: {v}} або {id: v},
-     man — {id: частка} (ручні оцінки), opt — {partial: true|false} типове для тесту */
+     man — {id: частка} (ручні оцінки), opt — {partial: true|false} типове для тесту,
+     opt.hints — {id: час відкриття підказки}, opt.until — коли спробу здано: підказка, відкрита до цього моменту,
+     зменшує бал питання до q.hk % (типово 70 %) */
   function attempt(qs, order, keys, ans, man, opt) {
     opt = opt || {};
     var res = { sc: 0, mx: 0, q: {}, cnt: { ok: 0, part: 0, bad: 0, none: 0, pend: 0 } };
@@ -343,10 +345,13 @@ var GR = (function () {
       var pts = q.pts == null ? 1 : +q.pts;
       var partial = q.partial == null ? opt.partial !== false : !!q.partial;
       var eff = f == null ? 0 : (partial || m != null ? f : (st === 'ok' ? 1 : 0));
-      var s = r2(eff * pts);
+      var ht = opt.hints && opt.hints[id], hinted = !!ht && (!opt.until || ht <= opt.until);
+      var hk = hinted ? Math.max(0, Math.min(100, q.hk == null ? 70 : +q.hk)) / 100 : 1;
+      var s = r2(eff * pts * hk);
       res.mx += pts; res.sc += s;
       res.cnt[st]++;
       res.q[id] = { f: f == null ? null : r2(f), s: s, st: st };
+      if (hinted) { res.q[id].h = 1; res.hn = (res.hn || 0) + 1 }
     });
     res.sc = r2(res.sc); res.mx = r2(res.mx);
     res.pct = res.mx ? Math.round(res.sc / res.mx * 1000) / 10 : 0;

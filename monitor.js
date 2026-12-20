@@ -4,7 +4,7 @@ async function monitorView(sid) {
   if (!S) { mainEl.append(el('div', { class: 'panel empty' }, 'Запуск не знайдено. ', el('a', { href: '#runs' }, 'До запусків'))); return }
   if (S.o !== TA.uid) { mainEl.append(el('div', { class: 'panel empty' }, 'Це не ваш запуск.')); return }
   const SKV = (await T('skeys/' + sid).once('value')).val() || {}, K = SKV.k || {}, KF = SKV.fix || {};   // ключі й історія їх виправлень
-  let ATT = {}, CTL = {}, CL = {}, AL = {}, RES = {}, MAN = {}, ROS = {}, FBP = {}, open = null, sortBy = 'name', filt = 'all', demo = false, ready = false, pending = false, built = false;
+  let ATT = {}, CTL = {}, CL = {}, AL = {}, HRQ = {}, RES = {}, MAN = {}, ROS = {}, FBP = {}, open = null, sortBy = 'name', filt = 'all', demo = false, ready = false, pending = false, built = false;
   const subs = [];
   const on = (ref, fn) => { const h = s => { fn(s.val()); schedule() }; ref.on('value', h, e => toast(AE(e), 'err')); subs.push(() => ref.off('value', h)) };
   TA.cleanup.push(() => { subs.forEach(f => f()); clearInterval(tk) });
@@ -39,7 +39,7 @@ async function monitorView(sid) {
     el('div', { class: 'thead' }, el('button', { class: 'g small', onclick: () => location.hash = '#runs' }, '← Запуски'), titleEl, stateChip),
     el('div', { class: 'panel' },
       el('div', { class: 'mon-top' },
-        el('div', {}, el('div', { class: 'mu small' }, S.clsName + (S.mode === 'window' ? ' · вікно часу · спроб: ' + ((S.set || {}).att >= 10 ? '∞' : ((S.set || {}).att || 1)) : ' · наживо') + (S.topic ? ' · ' + S.topic : '')), el('div', { class: 'codebig', title: 'Код для учнів' }, S.code)),
+        el('div', {}, el('div', { class: 'mu small' }, S.clsName + (S.mode === 'train' ? ' · 🎯 тренування' + ((S.set || {}).tries ? ' · відповідь після ' + S.set.tries + ' невдалих перевірок' : '') : S.mode === 'window' ? ' · вікно часу · спроб: ' + ((S.set || {}).att >= 10 ? '∞' : ((S.set || {}).att || 1)) : ' · наживо') + (S.topic ? ' · ' + S.topic : '')), el('div', { class: 'codebig', title: 'Код для учнів' }, S.code)),
         el('div', { class: 'row' }, cb, lb, el('button', { class: 'g small', onclick: () => qrModal(S.title, link, S.code) }, '📱 QR')),
         el('div', { class: 'grow' }), timerEl),
       el('div', { class: 'row', style: { marginTop: '12px' } }, ctlBox, el('div', { class: 'grow' }), kpis),
@@ -55,6 +55,7 @@ async function monitorView(sid) {
   on(T('ctl/' + sid), v => { CTL = v || {} });
   on(T('claims/' + sid), v => { CL = v || {} });
   on(T('alias/' + sid), v => { AL = v || {} });
+  if (S.order.some(id => S.qs[id] && S.qs[id].hq)) on(T('hreq/' + sid), v => { HRQ = v || {}; for (const k in lastW) delete lastW[k] });
   on(T('res/' + sid), v => { RES = v || {} });
   on(T('man/' + sid), v => { MAN = v || {} });
   on(db.ref('classes/' + TA.uid + '/' + S.cls + '/roster'), v => { ROS = v || {} });
@@ -66,7 +67,7 @@ async function monitorView(sid) {
   const isOnline = a => a.on !== false && a.hb && now() - a.hb < 45000;
   const deadlineOf = (uid, a) => {
     const ex = (CTL[uid] || {}).extra || 0;
-    if (S.mode === 'window') { let d = Infinity; if ((S.set || {}).limit && a && a.t0) d = Math.min(d, a.t0 + S.set.limit * 1000); if (S.closesAt) d = Math.min(d, S.closesAt); return d === Infinity ? 0 : d + ex }
+    if (winLike(S)) { let d = Infinity; if ((S.set || {}).limit && a && a.t0) d = Math.min(d, a.t0 + S.set.limit * 1000); if (S.closesAt) d = Math.min(d, S.closesAt); return d === Infinity ? 0 : d + ex }
     return S.endAt ? S.endAt + ex : 0;
   };
 
@@ -78,7 +79,7 @@ async function monitorView(sid) {
     for (const uid in ATT) for (const n in ATT[uid]) {
       const a = ATT[uid][n]; if (!a || a.mv) continue;
       const man = (MAN[uid] || {})[n] || null;
-      const r = GR.attempt(S.qs, GR.qset(S, a.seed, a.sk), K, a.ans || {}, man, { partial: set.partial !== false, seed: a.seed });
+      const r = GR.attempt(S.qs, GR.qset(S, a.seed, a.sk), K, a.ans || {}, man, { partial: set.partial !== false, seed: a.seed, hints: HRQ[uid] || null, until: a.sub || now() });
       const key = uid + '/' + n, s = sig(r);
       const old = (RES[uid] || {})[n];
       if (lastW[key] !== s && !(old && sig(old) === s)) { u['tests/res/' + sid + '/' + key] = Object.assign({}, r, { srv: (old && old.srv) || null, tg: (old && old.tg) || null }); lastW[key] = s }
@@ -88,7 +89,7 @@ async function monitorView(sid) {
         const ls = JSON.stringify(live); if (FBP[key + 'L'] !== ls) { u['tests/fbl/' + sid + '/' + key] = live; FBP[key + 'L'] = ls }
       }
       // підсумок для учня
-      if (a.st === 'done' && set.show !== 'none' && S.mode !== 'window') {
+      if (a.st === 'done' && set.show !== 'none' && !winLike(S)) {
         const f = { lvl: set.show, sc: r.sc, mx: r.mx, pct: r.pct, gr: r.gr, cnt: r.cnt, pend: r.pend };
         if (set.show === 'marks' || set.show === 'keys') { f.q = {}; for (const id in r.q) f.q[id] = r.q[id].st }
         if (set.show === 'keys') { f.k = {}; f.ex = {}; for (const id in K) { const k = Object.assign({}, K[id]); if (k.ex) { f.ex[id] = k.ex; delete k.ex } delete k.crit; f.k[id] = k } }
@@ -187,8 +188,8 @@ async function monitorView(sid) {
   function draw() {
     const set = S.set || {}, { rows, missing } = rowsData(), N = S.order.length;
     // стан і кнопки
-    const W = S.mode === 'window', wOpen = W && S.state !== 'done' && (!S.opensAt || now() >= S.opensAt) && (!S.closesAt || now() < S.closesAt);
-    const SN = W ? (S.state === 'done' || (S.closesAt && now() >= S.closesAt) ? ['⏹ Вікно закрито', ''] : wOpen ? ['🟢 Вікно відкрите', 'st-ok'] : ['🕒 Ще не відкрито', 'st-part'])
+    const W = winLike(S), TRN = S.mode === 'train', wOpen = W && S.state !== 'done' && (!S.opensAt || now() >= S.opensAt) && (!S.closesAt || now() < S.closesAt);
+    const SN = W ? (S.state === 'done' || (S.closesAt && now() >= S.closesAt) ? [TRN ? '⏹ Тренування закрито' : '⏹ Вікно закрито', ''] : wOpen ? [TRN ? '🎯 Тренування відкрите' : '🟢 Вікно відкрите', 'st-ok'] : ['🕒 Ще не відкрито', 'st-part'])
       : { lobby: ['🟡 Лобі: учні заходять', ''], run: ['🟢 Тест триває', 'st-ok'], pause: ['⏸ Пауза', 'st-part'], done: ['⏹ Завершено', ''] }[S.state] || [S.state, ''];
     stateChip.textContent = SN[0]; stateChip.className = 'chip ' + SN[1];
     ctlBox.textContent = '';
@@ -200,7 +201,7 @@ async function monitorView(sid) {
     if (!W && S.state === 'run') ctlBox.append(el('button', { class: 'g', onclick: act.pause }, '⏸ Пауза'), el('button', { class: 'g', disabled: !S.endAt, title: S.endAt ? '' : 'Тест без ліміту часу', onclick: act.plus5 }, '＋5 хв усім'));
     if (!W && S.state === 'pause') ctlBox.append(el('button', { class: 'ok', onclick: act.resume }, '▶ Продовжити'));
     if (!W && S.state !== 'done') ctlBox.append(el('button', { class: 'danger', onclick: act.finish }, '⏹ Завершити для всіх'));
-    if (SCRIPT_URL && (W || S.state === 'done')) ctlBox.append(el('button', { class: 'g small', title: 'Записати або оновити рядки на аркуші «Журнал онлайн тестування» (після ручних оцінок теж)', onclick: act.journal }, '📤 Журнал у таблиці'));
+    if (SCRIPT_URL && !TRN && (W || S.state === 'done')) ctlBox.append(el('button', { class: 'g small', title: 'Записати або оновити рядки на аркуші «Журнал онлайн тестування» (після ручних оцінок теж)', onclick: act.journal }, '📤 Журнал у таблиці'));
     if (set.show !== 'none' && set.when === 'pub') ctlBox.append(S.pub ? el('span', { class: 'chip st-ok' }, '✓ Результати опубліковано') : el('button', { onclick: act.publish, disabled: !rows.some(r => r.a.st === 'done') }, '📣 Опублікувати результати'));
     // темп за вчителем
     paceBox.textContent = ''; distBox.style.display = 'none';
@@ -341,7 +342,7 @@ async function monitorView(sid) {
     for (const k in lastW) delete lastW[k];
     gradeAll(); draw();
     const anyDone = Object.values(ATT).some(o => Object.values(o || {}).some(a => a && a.st === 'done'));
-    if (anyDone && typeof SCRIPT_URL !== 'undefined' && SCRIPT_URL && (S.mode === 'window' || S.state === 'done')) act.journal();
+    if (anyDone && typeof SCRIPT_URL !== 'undefined' && SCRIPT_URL && (S.mode === 'window' || S.state === 'done') && S.mode !== 'train') act.journal();
   }
 
   /* ---------- деталі учня ---------- */
@@ -389,7 +390,7 @@ async function monitorView(sid) {
       acts.append(lk ? el('button', { class: 'ok small', onclick: () => { T('ctl/' + sid + '/' + uid + '/lock').set(null); T(aBase).update({ lk: null, ub: Object.keys(a.fx || {}).length }) } }, '🔓 Розблокувати')
         : el('button', { class: 'g small', onclick: () => T('ctl/' + sid + '/' + uid + '/lock').set(true) }, '🔒 Заблокувати'));
       acts.append(el('button', { class: 'g small', onclick: async () => { if (await ask('Завершити спробу?', 'Тест учня буде здано з поточними відповідями.', 'Завершити', true)) T(aBase).update({ st: 'done', why: 'teacher', sub: SV() }) } }, '⏹ Завершити спробу'));
-    } else if (S.state !== 'done' && (S.mode !== 'window' || !S.closesAt || now() < S.closesAt)) {
+    } else if (S.state !== 'done' && S.mode !== 'train' && (!winLike(S) || !S.closesAt || now() < S.closesAt)) {
       acts.append(el('button', { class: 'g small', onclick: async () => { if (await ask('Дозволити ще одну спробу?', 'Учень побачить кнопку «Почати спробу ' + (n + 1) + '». Попередня спроба збережеться.', 'Дозволити')) T('ctl/' + sid + '/' + uid + '/allow/' + (n + 1)).set(true) } }, '↻ Дозволити ще спробу'));
     }
     acts.append(el('button', { class: 'g small', title: 'Учень зможе увійти під своїм іменем з іншого пристрою. Відповіді перенесуться, поки цей кабінет відкритий.', onclick: async () => { if (await ask('Розблокувати ім’я?', 'Учень зможе увійти під цим іменем з іншого пристрою (наприклад, після збою). Відповіді перенесуться автоматично, поки цей кабінет відкритий.', 'Розблокувати')) { await T('claims/' + sid + '/' + a.sk).remove(); toast('Ім’я розблоковано') } } }, '🔑 Розблокувати ім’я'));
@@ -429,7 +430,9 @@ async function monitorView(sid) {
       body.append(el('div', { class: 'dq st-' + rq.st },
         el('div', { class: 'row' }, el('b', {}, 'П' + (i + 1)), el('span', { class: 'chip st-' + rq.st }, ST_SYM[rq.st] + ' ' + ST_LBL[rq.st]), el('span', { class: 'grow mono small' }, fmtNum(rq.s) + ' / ' + fmtNum(pts),
           (a.tq || {})[id] != null ? el('span', { class: 'mu', title: 'Час на питанні (без часу поза сторінкою)' }, ' · ⏱ ' + fmtDur((a.tq[id] || 0) * 1000) + (q.lim ? ' з ' + fmtDur(q.lim * 1000) : '')) : '',
-          ((a.ans || {})[id] || {}).c > 1 ? el('span', { class: 'mu', title: 'Скільки разів учень змінював відповідь' }, ' · змін: ' + a.ans[id].c) : ''),
+          ((a.ans || {})[id] || {}).c > 1 ? el('span', { class: 'mu', title: 'Скільки разів учень змінював відповідь' }, ' · змін: ' + a.ans[id].c) : '',
+          rq.h ? el('span', { class: 'tag', title: 'Учень відкрив підказку — бал знижено до ' + (q.hk == null ? 70 : q.hk) + ' %' }, '💡 підказка') : '',
+          (a.ck || {})[id] ? el('span', { class: 'mu', title: 'Тренування: скільки разів учень натискав «Перевірити»' }, ' · перевірок: ' + a.ck[id].n + (a.ck[id].rv ? ' · показано відповідь' : a.ck[id].ok && a.ck[id].last !== 'seen' ? ' · ✓' : '')) : ''),
           el('label', { class: 'small', style: { margin: 0, display: 'flex', gap: '6px', alignItems: 'center' }, title: 'Виставити бал вручну (порожньо — автоматично)' }, '✎', inp)),
         q.t === 'calc' ? mdEl(GR.calcText(q, GR.calcVals(q, a.seed)), 'qtext') : q.text ? mdEl(q.text.length > 400 ? q.text.slice(0, 400) + '…' : q.text, 'qtext') : el('div', { class: 'qtext' }, qTitle(q)),
         el('div', {}, 'Відповідь: ', el('span', { class: 'ans' }, QV.ansText(q, v))),
@@ -441,7 +444,7 @@ async function monitorView(sid) {
 
   /* ---------- годинник: таймер, дедлайн ---------- */
   const tk = setInterval(() => {
-    if (S.mode !== 'window' && S.state === 'run' && S.endAt) {
+    if (!winLike(S) && S.state === 'run' && S.endAt) {
       const u = {};
       for (const uid in ATT) { const L = latest(uid); if (L && !L.a.mv && L.a.st !== 'done' && now() > deadlineOf(uid) + 5000) { const b = 'tests/att/' + sid + '/' + uid + '/' + L.n + '/'; u[b + 'st'] = 'done'; u[b + 'why'] = 'time'; u[b + 'sub'] = SV() } }
       if (Object.keys(u).length) db.ref().update(u).catch(() => { });

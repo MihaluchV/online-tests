@@ -3,7 +3,7 @@
 const BK = (() => {
   /* коли запуск закрито; 0 — ще відкритий (живий урок не завершено або «Вікно часу» ще триває, зокрема без кінцевої дати) */
   const closedAt = r => r.state === 'done' ? (r.endedAt || r.closesAt || r.created || 1)
-    : (r.mode === 'window' && r.closesAt && r.closesAt < now() - 3600000 ? r.closesAt : 0);
+    : ((r.mode === 'window' || r.mode === 'train') && r.closesAt && r.closesAt < now() - 3600000 ? r.closesAt : 0);
   const MONTH = 30 * 864e5;
   const need = () => { if (!SCRIPT_URL) { toast('Потрібна адреса Apps Script у config.js', 'err'); return false } return true };
   const call = async (op, data) => {
@@ -28,7 +28,7 @@ const BK = (() => {
       cands.forEach(id => {
         const r = my[id];
         list.append(el('label', { class: 'chk' }, el('input', { type: 'checkbox', checked: true, value: id, onchange: cnt }),
-          el('span', {}, el('b', {}, r.title), ' · ', r.cls || '', ' · ', r.mode === 'window' ? 'вікно' : 'наживо', el('span', { class: 'mu small' }, ' · закрито ' + fmtDate(closedAt(r))))));
+          el('span', {}, el('b', {}, r.title), ' · ', r.cls || '', ' · ', ({ window: 'вікно', train: 'тренування' })[r.mode] || 'наживо', el('span', { class: 'mu small' }, ' · закрито ' + fmtDate(closedAt(r))))));
       });
       if (!cands.length) list.append(el('p', { class: 'mu' }, 'Немає закритих запусків, старших за обраний термін.'));
       info.textContent = 'Відкриті запуски (' + open + ') не архівуються ніколи: «Вікна часу» до кінця року чи без кінцевої дати й незавершені уроки залишаться в кабінеті.';
@@ -64,7 +64,7 @@ const BK = (() => {
       ids.forEach(id => {
         const r = v[id];
         box.append(el('div', { class: 'litem' },
-          el('div', { class: 'lt' }, el('b', {}, r.title), el('span', { class: 'mu small' }, [r.cls, r.mode === 'window' ? 'вікно' : 'наживо', r.created ? fmtDate(r.created) : '', 'закрито ' + fmtDate(r.closedAt), r.n + ' уч.', r.avg != null ? 'сер. ' + fmtNum(r.avg) + ' %' : ''].filter(Boolean).join(' · '))),
+          el('div', { class: 'lt' }, el('b', {}, r.title), el('span', { class: 'mu small' }, [r.cls, ({ window: 'вікно', train: 'тренування' })[r.mode] || 'наживо', r.created ? fmtDate(r.created) : '', 'закрито ' + fmtDate(r.closedAt), r.n + ' уч.', r.avg != null ? 'сер. ' + fmtNum(r.avg) + ' %' : ''].filter(Boolean).join(' · '))),
           el('a', { class: 'small', href: r.url, target: '_blank', rel: 'noopener', title: 'Файл у папці «Онлайн-тести — архів запусків» на Google Диску' }, '📄 Файл ↗'),
           el('button', { class: 'g small', onclick: e => restoreArch(id, r, e.target) }, '↩ Відновити')));
       });
@@ -125,7 +125,7 @@ const BK = (() => {
         for (const sid of rIds) {
           go.textContent = 'Запуски: ' + (done + fail + 1) + ' з ' + rIds.length + '…';
           const pack = { format: 'online-tests-session', v: 1, sid, my: my[sid] };
-          ['sessions', 'skeys', 'att', 'ctl', 'claims', 'res', 'fb', 'fbl', 'man', 'win', 'alias', 'pinp'].forEach(p => { pack[p] = (D[p] || {})[sid] || null });
+          ['sessions', 'skeys', 'att', 'ctl', 'claims', 'res', 'fb', 'fbl', 'man', 'win', 'alias', 'pinp', 'hints', 'hreq'].forEach(p => { pack[p] = (D[p] || {})[sid] || null });
           try { await call('testRestore', { pack }); done++ } catch (e) { fail++; console.warn(sid, e) }
         }
       }

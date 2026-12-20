@@ -147,7 +147,8 @@ function fbInit(name) {
   if (window.__EMU) { db.useEmulator('127.0.0.1', 9000); AU.useEmulator('http://127.0.0.1:9099', { disableWarnings: true }) }   // лише для локальних тестів
   db.ref('.info/serverTimeOffset').on('value', s => { OFF = s.val() || 0 });
 }
-const T = p => db.ref('tests/' + p);           // усе нове лежить у розділі tests
+const T = p => db.ref('tests/' + p);
+const winLike = S => !!S && (S.mode === 'window' || S.mode === 'train');   // учень сам починає спробу: «Вікно часу» і тренування           // усе нове лежить у розділі tests
 const AE = e => ({
   'auth/invalid-credential': 'Невірний логін (пошта) або пароль', 'auth/wrong-password': 'Невірний логін (пошта) або пароль',
   'auth/user-not-found': 'Невірний логін (пошта) або пароль', 'auth/invalid-email': 'Неправильний формат пошти',

@@ -47,6 +47,8 @@ function splitQ(q) {
   if (q.img) pub.img = q.img;
   if (q.partial != null) pub.partial = q.partial;
   if (+q.lim > 0) pub.lim = Math.round(+q.lim);
+  const hint = String(q.hint || '').trim();
+  if (hint) { pub.hq = 1; if (q.hk != null && q.hk !== '') pub.hk = Math.max(0, Math.min(100, Math.round(+q.hk))) }
   const k = Object.assign({}, q.k || {});
   if (q.expl) k.ex = q.expl;
   switch (q.t) {
@@ -74,7 +76,7 @@ function splitQ(q) {
     case 'essay': break;
     default: EX.split(q, pub, k);
   }
-  return { pub, key: k };
+  return { pub, key: k, hint: hint || null };
 }
 
 /* ---------- перевірка питання перед запуском ---------- */
@@ -302,7 +304,14 @@ async function editorView(tid) {
     const lim = el('input', { type: 'number', min: '0', max: '3600', step: '5', value: q.lim || '', placeholder: 'без ліміту', style: { width: '120px' }, oninput: () => { const v = Math.max(0, Math.round(+lim.value || 0)); if (v) q.lim = v; else delete q.lim; chg() } });
     form.append(el('div', { class: 'grid2' }, el('label', {}, 'Бали', pts), el('label', {}, 'Часткові бали', partial)),
       el('label', { title: 'Коли час вийде, відповідь зафіксується, і тест перейде до наступного питання. У темпі «за вчителем» не діє.' }, 'Ліміт часу на це питання, с (необов’язково)', lim),
-      el('label', {}, 'Пояснення', ex), probBox);
+      el('label', {}, 'Пояснення', ex), hintBox(), probBox);
+    function hintBox() {
+      const ht = el('textarea', { rows: 2, placeholder: 'Необов’язково: учень може відкрити її під час тесту — питання тоді оцінюється зі зниженням', oninput: () => { q.hint = ht.value; if (!q.hint.trim()) delete q.hint; hkI.disabled = !q.hint; chg() } });
+      ht.value = q.hint || '';
+      const hkI = el('input', { type: 'number', min: '0', max: '100', step: '5', value: q.hk == null ? 70 : q.hk, style: { width: '90px' }, disabled: !q.hint, oninput: () => { const v = Math.max(0, Math.min(100, Math.round(+hkI.value))); if (hkI.value === '' || v === 70) delete q.hk; else q.hk = v; chg() } });
+      return el('div', { class: 'fieldset' }, el('legend', {}, '💡 Підказка'), ht,
+        el('div', { class: 'row', style: { marginTop: '6px' } }, el('span', { class: 'small' }, 'Якщо учень відкрив підказку, питання зараховується на'), hkI, el('span', { class: 'small' }, '% балів')));
+    }
     showProb();
   }
 
@@ -483,13 +492,14 @@ async function previewModal(D0) {
   let p = null;
   modal('Перегляд: ' + (D.title || 'тест'), el('div', {}, el('div', { class: 'row', style: { marginBottom: '10px' } }, bar, el('span', { class: 'mu small' }, 'Результати нікуди не записуються.')), frame, res), { cls: 'wide', onClose: () => p && p.destroy() });
   frame.style.cssText = 'margin:0 auto;border:1px solid var(--line);border-radius:12px;overflow:hidden;max-width:100%;transition:max-width .2s';
-  const s = D.set || {};
+  const s = D.set || {}, HT = {};
   p = Player(frame, {
     title: D.title, who: 'Перегляд', qs, order: s.shufQ === false ? mine : shuffled(mine, seed + '|Q'), seed, shuffleOpts: s.shufO !== false, back: s.back !== false || s.pace === 'teacher',
     deadline: () => 0, onAnswer() { },
+    openHint: id => { HT[id] = Date.now(); return Promise.resolve(String(D.qs[id].hint || '')) },
     onSubmit() {
       p.finish();
-      const r = GR.attempt(qs, mine, keys, p.answers(), null, { partial: s.partial !== false, seed });
+      const r = GR.attempt(qs, mine, keys, p.answers(), null, { partial: s.partial !== false, seed, hints: HT });
       res.textContent = '';
       res.append(el('div', { class: 'banner ok' }, el('b', {}, 'Результат: ' + fmtNum(r.sc) + ' з ' + fmtNum(r.mx) + ' (' + fmtNum(r.pct) + ' %) → оцінка ' + r.gr + (r.pend ? ' (без розгорнутих відповідей)' : '')),
         el('div', { class: 'cnts' }, ['ok', 'part', 'bad', 'none', 'pend'].map(k => el('span', { class: 'chip st-' + k }, ST_SYM[k] + ' ' + ST_LBL[k] + ': ' + r.cnt[k])))));

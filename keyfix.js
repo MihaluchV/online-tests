@@ -120,6 +120,7 @@ const KEYFIX = (() => {
       save.disabled = true; save.textContent = 'Зберігаю…';
       try {
         await T('skeys/' + sid).update({ ['k/' + id]: nk, ['fix/' + id]: { at: SV(), old: JSON.stringify(old).slice(0, 4000) } });
+        if (S.mode === 'train') await T('sessions/' + sid + '/tk/' + id).set(nk);   // у тренуванні учні перевіряють себе цим ключем
         o.K[id] = nk;
         let tmsg = '';
         if (tpl.checked && S.tid) {

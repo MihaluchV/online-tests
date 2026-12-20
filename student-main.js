@@ -173,10 +173,10 @@
     if (last && all[last].st !== 'done') { N = last; return run() }
     S = (await T('sessions/' + SID).once('value')).val() || S;
     if (S.state === 'done') return endedScreen(last);
-    const allowed = (S.set && S.set.att || 1) + Object.keys(CTL.allow || {}).length;
+    const allowed = S.mode === 'train' ? Infinity : (S.set && S.set.att || 1) + Object.keys(CTL.allow || {}).length;
     if (last && last >= allowed) return endedScreen(last);
     N = last + 1;
-    if (S.mode === 'window') {
+    if (winLike(S)) {
       if (S.opensAt && now() < S.opensAt) return waitOpen();
       if (S.closesAt && now() >= S.closesAt) return endedScreen(last, 'closed');
       if (!(await windowIntro(last, last && all[last] ? all[last].sub : 0))) return endedScreen(last);
@@ -217,8 +217,15 @@
   }
   function windowIntro(last, lastSub) {
     return new Promise(res => {
-      const st = S.set || {}, att = st.att || 1;
-      const rules = [
+      const st = S.set || {}, att = st.att || 1, TRN = S.mode === 'train';
+      const rules = TRN ? [
+        '🎯 Це тренування: оцінка не ставиться й нікуди не записується.',
+        'Питань: ' + GR.qset(S, 'n', SK).length + (st.limit ? ' · час на проходження: ' + Math.round(st.limit / 60) + ' хв' : ''),
+        'Після кожної відповіді натисніть «✔ Перевірити» — одразу побачите, чи правильно, і пояснення.',
+        st.tries ? 'Після ' + st.tries + ' ' + (st.tries === 1 ? 'невдалої перевірки' : 'невдалих перевірок') + ' покажеться правильна відповідь.' : 'Перевіряти можна, доки не вийде правильно.',
+        'Проходити можна скільки завгодно разів' + (last ? ' (уже: ' + last + ')' : '') + '.',
+        S.closesAt ? 'Тренування відкрите до ' + fmtDT(S.closesAt) + '.' : ''
+      ].filter(Boolean) : [
         'Питань: ' + GR.qset(S, 'n', SK).length + (st.limit ? ' · на спробу: ' + Math.round(st.limit / 60) + ' хв (таймер іде, навіть якщо закрити сторінку)' : ' · без обмеження часу'),
         S.closesAt ? 'Тест відкритий до ' + fmtDT(S.closesAt) + '.' : '',
         'Спроб: ' + (att >= 10 ? 'без обмеження' : att) + (last ? ' · використано: ' + last : '') + (att > 1 ? ' · у журнал іде ' + ({ best: 'найкраща', last: 'остання', avg: 'середня' })[st.keep || 'best'] : '') + (att > 1 && st.gap ? ' · пауза між спробами: ' + Math.round(st.gap / 60000) + ' хв' : ''),
@@ -230,7 +237,8 @@
       shell(iabBanner(), el('div', { class: 'card' },
         el('div', { class: 'eyebrow' }, (ME.cls || S.clsName || '') + ' · ' + fullName(ME)), el('h1', {}, S.title), S.topic ? el('p', { class: 'mu' }, S.topic) : '',
         st.desc ? mdEl(st.desc) : '', el('ul', { class: 'rules' }, rules.map(r => el('li', {}, r))),
-        gapButton(el('button', { class: 'wide ok', onclick: e => { e.target.disabled = true; res(true) } }, last ? '▶ Почати спробу ' + (last + 1) : '▶ Почати тест'), last ? gapUntil(last, lastSub) : 0, last ? '▶ Почати спробу ' + (last + 1) : '▶ Почати тест'),
+        TRN ? el('button', { class: 'wide ok', onclick: e => { e.target.disabled = true; res(true) } }, last ? '↻ Тренуватися ще раз' : '▶ Почати тренування')
+          : gapButton(el('button', { class: 'wide ok', onclick: e => { e.target.disabled = true; res(true) } }, last ? '▶ Почати спробу ' + (last + 1) : '▶ Почати тест'), last ? gapUntil(last, lastSub) : 0, last ? '▶ Почати спробу ' + (last + 1) : '▶ Почати тест'),
         last ? el('button', { class: 'g wide', onclick: () => res(false) }, 'Переглянути результат попередньої спроби') : '',
         el('button', { class: 'g small', onclick: async () => { if (await ask('Вийти?', 'Ви зможете повернутися за тим самим кодом.', 'Вийти')) { offAll(); location.href = location.pathname } } }, 'Це не я / вийти')));
     });
@@ -262,7 +270,7 @@
 
     const deadline = () => {
       if (!S) return 0;
-      if (S.mode === 'window') {
+      if (winLike(S)) {
         let dl = Infinity;
         if (S.set && S.set.limit && A && A.t0) dl = Math.min(dl, A.t0 + S.set.limit * 1000);
         if (S.closesAt) dl = Math.min(dl, S.closesAt);
@@ -349,10 +357,21 @@
         aRef.child('ans/' + id).set(lp[id] === null ? null : { v: lp[id], at: SV(), c }).then(() => lsPend(id), e => { if (String(e).includes('PERMISSION')) lsPend(id) });
       }
       const timers = {}, counts = {};
+      // 💡 підказки: які вже відкрито (і їх тексти)
+      const hasHints = S.order.some(id => S.qs[id] && S.qs[id].hq);
+      const HR = hasHints ? ((await T('hreq/' + SID + '/' + UID).once('value').catch(() => null))?.val() || {}) : {};
+      const hintTexts = {};
+      await Promise.all(Object.keys(HR).map(id => T('hints/' + SID + '/q/' + id + '/t').once('value').then(x => { if (x.val() != null) hintTexts[id] = x.val() }, () => { })));
+      const openHint = async id => {
+        if (!HR[id]) { await T('hreq/' + SID + '/' + UID + '/' + id).set(SV()); HR[id] = now() }
+        return (await T('hints/' + SID + '/q/' + id + '/t').once('value')).val();
+      };
       let nvN = Object.keys(A.nv || {}).length, lastNv = null;
       player = Player(root, {
         title: S.title, who: fullName(ME), qs: S.qs, order, seed: A.seed, answers: ans, flags: A.fl || [], pace: st.pace, curQ: S.cq || 0, back: st.back !== false, startAt: A.cur || 0, spent: A.tq || {},
         onTime(id, sec) { aRef.child('tq/' + id).set(sec).catch(() => { }) },
+        hintTexts, openHint: hasHints ? openHint : null,
+        train: S.mode === 'train' ? { tries: +(st.tries || 0), keys: S.tk || {}, state: JSON.parse(JSON.stringify(A.ck || {})), onCheck: (id, rec) => aRef.child('ck/' + id).set(rec).catch(() => { }) } : null,
         shuffleOpts: st.shufO !== false, now, deadline,
         onAnswer(id, v) {
           clearTimeout(timers[id]); if (!pendIds[id]) { pend++; pendIds[id] = 1 } setSave();
@@ -432,6 +451,31 @@
     }
   }
 
+  /* 🎯 результат тренування: рахується тут же (ключі тренування доступні), нічого не записується в журнал */
+  async function trainResult(n, box) {
+    const A0 = (await T('att/' + SID + '/' + UID + '/' + n).once('value').catch(() => null))?.val() || {};
+    const HR = (await T('hreq/' + SID + '/' + UID).once('value').catch(() => null))?.val() || null;
+    const ord = GR.qset(S, A0.seed, A0.sk), K = S.tk || {}, ck = A0.ck || {};
+    const r = GR.attempt(S.qs, ord, K, A0.ans || {}, null, { partial: (S.set || {}).partial !== false, seed: A0.seed, hints: HR, until: A0.sub || now() });
+    const first = ord.filter(id => ck[id] && ck[id].ok && ck[id].n === 1 && ck[id].last !== 'seen').length, rv = ord.filter(id => ck[id] && ck[id].rv).length;
+    box.append(el('div', { class: 'card score' },
+      el('div', { class: 'gr' }, el('span', {}, 'Виконано'), el('b', {}, Math.round(r.pct) + '%')),
+      el('div', {}, el('div', { class: 'big2' }, fmtNum(r.sc) + ' з ' + fmtNum(r.mx) + ' балів · ' + fmtNum(r.pct) + ' %'),
+        el('div', { class: 'cnts' }, ['ok', 'part', 'bad', 'none'].map(k => el('span', { class: 'chip st-' + k }, ST_SYM[k] + ' ' + (r.cnt[k] || 0)))),
+        el('div', { class: 'mu small' }, 'З першої перевірки: ' + first + (rv ? ' · показано відповідь: ' + rv : '') + (r.hn ? ' · підказок: ' + r.hn : '') + (n > 1 ? ' · спроба ' + n : '')))));
+    const list = el('div', { class: 'review' });
+    ord.forEach((id, i) => {
+      const q = S.qs[id]; if (!q) return;
+      const x = r.q[id] || { st: 'none' }, stt = x.st;
+      const card = el('div', { class: 'rq st-' + stt }, el('div', { class: 'qtop' }, el('span', { class: 'qno' }, 'Питання ', el('b', {}, String(i + 1))), el('span', { class: 'chip st-' + stt }, ST_SYM[stt] + ' ' + ST_LBL[stt]), x.h ? el('span', { class: 'tag' }, '💡 з підказкою') : ''),
+        mdEl(q.t === 'calc' ? GR.calcText(q, GR.calcVals(q, A0.seed)) : q.text, 'qtext'), q.img ? el('img', { src: q.img, class: 'qimg', alt: '' }) : '');
+      card.append(QV.render(q, { value: A0.ans && A0.ans[id] && A0.ans[id].v, ro: true, seed: A0.seed || 'r', shuffle: false, key: q.t === 'essay' ? null : K[id] }).el);
+      if (K[id] && K[id].ex) card.append(el('div', { class: 'expl' }, '💡 ', K[id].ex));
+      list.append(card);
+    });
+    box.append(list);
+  }
+
   /* ---------- 6. після здачі ---------- */
   function endedScreen(n, why) {
     offAll();
@@ -446,11 +490,11 @@
       if (S && SID && !SK) more.append(el('button', { class: 'g', onclick: pickScreen }, '🔑 Переглянути свої результати (за PIN)'));
       return;
     }
-    // ще одна спроба у «Вікні часу»
-    if (S.mode === 'window' && !closed && (!S.closesAt || now() < S.closesAt)) {
-      const allowed = (st.att || 1) + Object.keys(CTL.allow || {}).length;
+    // ще одна спроба у «Вікні часу» / ще раз у тренуванні
+    if (winLike(S) && !closed && (!S.closesAt || now() < S.closesAt)) {
+      const allowed = S.mode === 'train' ? Infinity : (st.att || 1) + Object.keys(CTL.allow || {}).length;
       if (n < allowed) {
-        const lbl = '↻ Почати спробу ' + (n + 1) + (st.att >= 10 ? '' : ' з ' + allowed);
+        const lbl = S.mode === 'train' ? '↻ Тренуватися ще раз' : '↻ Почати спробу ' + (n + 1) + (st.att >= 10 ? '' : ' з ' + allowed);
         const b = el('button', { class: 'wide', onclick: e => { e.target.disabled = true; attemptFlow() } }, lbl);
         more.append(b);
         if (st.gap) T('att/' + SID + '/' + UID + '/' + n + '/sub').once('value').then(s => gapButton(b, gapUntil(n, s.val()), lbl)).catch(() => { });
@@ -458,6 +502,7 @@
     }
     if (n > 1) more.append(el('div', { class: 'row', style: { justifyContent: 'center', margin: '10px 0' } }, el('span', { class: 'mu small' }, 'Спроби:'),
       Array.from({ length: n }, (_, i) => el('button', { class: 'g small' + (i + 1 === n ? ' on' : ''), onclick: () => endedScreen(i + 1) }, String(i + 1)))));
+    if (S.mode === 'train') { box.querySelector('h1').textContent = 'Тренування завершено'; return trainResult(n, res) }
     const whyNot = () => st.show === 'none' ? 'Відповіді надіслано вчителю.' :
       st.when === 'close' && S.closesAt ? 'Результати з’являться після закриття тесту: ' + fmtDT(S.closesAt) + '.' :
         st.when === 'pub' ? 'Результати з’являться, коли їх опублікує вчитель.' : 'Результати з’являться за мить…';

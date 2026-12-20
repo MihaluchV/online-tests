@@ -16,7 +16,7 @@ async function journalView() {
     box.append(el('div', { class: 'panel empty' }, 'Завантажую…'));
     const cid = csel.value, cname = (TA.classes[cid] || {}).name || '';
     const my = (await T('my/' + TA.uid).once('value')).val() || {};
-    const sids = Object.keys(my).filter(id => my[id].cid === cid || (!my[id].cid && my[id].cls === cname)).sort((a, b) => (my[a].created || 0) - (my[b].created || 0));
+    const sids = Object.keys(my).filter(id => my[id].mode !== 'train').filter(id => my[id].cid === cid || (!my[id].cid && my[id].cls === cname)).sort((a, b) => (my[a].created || 0) - (my[b].created || 0));
     const data = await Promise.all(sids.map(async sid => {
       const [S, A, R] = await Promise.all(['sessions', 'att', 'res'].map(p => T(p + '/' + sid).once('value').then(s => s.val(), () => null)));
       return { sid, S, A: A || {}, R: R || {} };
