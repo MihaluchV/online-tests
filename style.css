@@ -552,3 +552,9 @@ button.big { font-size: 20px; padding: 14px 26px }
 .qsb { display: inline-block; font: 600 12px/1.5 var(--mono); padding: 0 7px; border-radius: 99px; background: var(--none-bg); color: var(--ink2); white-space: nowrap }
 .qsb.easy { background: var(--ok-bg); color: var(--ok) } .qsb.mid { background: var(--pri-t); color: var(--pri-d) } .qsb.hard { background: var(--bad-bg); color: var(--bad) } .qsb.few { opacity: .7 }
 .qli .qsb { margin-left: auto; flex: none }
+
+/* ---------- етап 5.14: набори налаштувань ---------- */
+.presets { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px }
+.preset { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 10px 12px; font-weight: 400 }
+.preset.on, .preset.on:hover { border-color: var(--pri) !important; background: var(--pri-t) !important; color: var(--ink) !important; box-shadow: 0 0 0 1px var(--pri) inset }
+@media (max-width: 640px) { .presets { grid-template-columns: 1fr } }

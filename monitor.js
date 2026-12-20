@@ -43,7 +43,7 @@ async function monitorView(sid) {
     el('div', { class: 'panel' },
       el('div', { class: 'mon-top' },
         el('div', {}, el('div', { class: 'mu small' }, S.clsName + (S.mode === 'train' ? ' · 🎯 тренування' + ((S.set || {}).tries ? ' · відповідь після ' + S.set.tries + ' невдалих перевірок' : '') : S.mode === 'window' ? ' · вікно часу · спроб: ' + ((S.set || {}).att >= 10 ? '∞' : ((S.set || {}).att || 1)) : ' · наживо') + (S.topic ? ' · ' + S.topic : '')), el('div', { class: 'codebig', title: 'Код для учнів' }, S.code)),
-        el('div', { class: 'row' }, cb, lb, el('button', { class: 'g small', onclick: () => qrModal(S.title, link, S.code) }, '📱 QR')),
+        el('div', { class: 'row' }, cb, lb, el('button', { class: 'g small', onclick: () => qrModal(S.title, link, S.code) }, '📱 QR'), el('button', { class: 'g small', title: 'Той самий тест з тими самими налаштуваннями — для іншого класу', onclick: () => relaunch(sid) }, '↻ Запустити ще раз')),
         el('div', { class: 'grow' }), timerEl),
       el('div', { class: 'row', style: { marginTop: '12px' } }, ctlBox, el('div', { class: 'grow' }), kpis),
       paceBox),

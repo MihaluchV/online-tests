@@ -1,5 +1,5 @@
 /* Онлайн-тести · запуск тесту (сесія), список запусків, архів і видалення */
-async function launchDialog(tid) {
+async function launchDialog(tid, from) {     // from — сесія, з якої «↻ Запустити ще раз»
   const D = (await tdef(tid).once('value')).val();
   if (!D || !(D.order || []).length) return toast('У тесті немає питань');
   D.qs = D.qs || {};
@@ -58,7 +58,27 @@ async function launchDialog(tid) {
   pinCb.onchange = pinUpd; csel.addEventListener('change', pinUpd);
   const err = el('div', { class: 'err' });
   const go = el('button', {}, '▶ Створити запуск');
+  /* готові набори налаштувань (5.14) */
+  const presetBox = el('div', { class: 'presets' });
+  const PRESETS = {
+    exam: ['📝 Контрольна', 'перемішування, блокування після 3 виходів, PIN, 1 спроба, лише бал і оцінка'],
+    self: ['✍ Самостійна', 'виходи лише фіксуються, одразу видно, що правильно; у «Вікні часу» 2 спроби'],
+    train: ['🎯 Тренування', 'без оцінки, перевірка кожної відповіді, без кінцевої дати']
+  };
+  function applyPreset(k) {
+    if (k === 'train') { mode.value = 'train'; triesSel.value = '2'; trNo.checked = true; trClose.disabled = true; pinCb.checked = false }
+    else {
+      if (mode.value === 'train' || mode.value === 'quiz') mode.value = 'live';
+      if (k === 'exam') { Object.assign(S, { shufQ: true, shufO: true, fx: 'lock', fxN: 3, show: 'score', when: mode.value === 'window' ? 'close' : 'now', instant: false }); pinCb.checked = true; attSel.value = '1' }
+      if (k === 'self') { Object.assign(S, { fx: 'log', show: 'marks', when: 'now' }); pinCb.checked = false; attSel.value = '2'; keepSel.value = 'best' }
+    }
+    attSel.onchange(); mode.onchange(); pinUpd(); sumUpd();
+    [...presetBox.children].forEach(b => b.classList.toggle('on', b.dataset.k === k));
+  }
+  Object.keys(PRESETS).forEach(k => presetBox.append(el('button', { class: 'g preset', 'data-k': k, title: PRESETS[k][1], onclick: () => applyPreset(k) }, el('b', {}, PRESETS[k][0]), el('span', { class: 'mu small' }, PRESETS[k][1]))));
   const body = el('div', {},
+    from ? el('div', { class: 'banner small' }, '↻ Налаштування — як у запуску ' + (from.clsName || '') + (from.created ? ' від ' + fmtDT(from.created) : '') + '. Оберіть клас.') : '',
+    el('div', { class: 'mu small', style: { marginBottom: '4px' } }, 'Готові набори (далі все можна змінити):'), presetBox,
     bad.length ? el('div', { class: 'banner warn' }, '⚠ Є що виправити в питаннях: ' + bad.join(', ') + '. Можна запускати, але перевірте ці питання.') : '',
     el('label', {}, 'Клас', csel),
     PER ? el('div', { class: 'banner small' }, '👤 Кожному своє: ' + Object.keys(PER.map).length + ' учнів отримають лише свої питання. Інші учні й гості увійти не зможуть.') : '',
@@ -67,6 +87,24 @@ async function launchDialog(tid) {
     el('div', { class: 'fieldset' }, el('legend', {}, 'Налаштування'), sumEl, el('button', { class: 'g small', style: { marginTop: '8px' }, onclick: async () => { const s = await settingsModal({ set: S }, null, true); if (s) { S = s; sumUpd() } } }, '⚙ Змінити для цього запуску')),
     hasDraw ? el('p', { class: 'mu small' }, '🎲 У тесті є випадкова вибірка: кожен учень отримає свій набір питань. Темп «за вчителем» для такого тесту недоступний — буде вільний.') : '',
     el('p', { class: 'mu small' }, 'Після створення учні зможуть зайти за кодом і чекатимуть у лобі, доки ви не натиснете «Старт».'), err);
+  /* «↻ Запустити ще раз»: ті самі налаштування, що в попередньому запуску */
+  if (from) {
+    const fs = from.set || {}, RUN = ['att', 'keep', 'tg', 'gap', 'pin', 'quiz', 'tries', 'poll'];
+    S = Object.assign({}, DEF_SET, D.set || {}); for (const k in fs) if (RUN.indexOf(k) < 0) S[k] = fs[k];
+    mode.value = fs.quiz ? 'quiz' : from.mode || 'live';
+    const span = from.closesAt && from.opensAt ? from.closesAt - from.opensAt : 0;
+    if (from.mode === 'window') {
+      opens.value = toLocalInput(Date.now()); noClose.checked = !from.closesAt; closes.disabled = noClose.checked;
+      if (span > 0) closes.value = toLocalInput(Date.now() + span);
+      attSel.value = String(fs.att >= 10 ? 10 : fs.att || 1); keepSel.value = fs.keep || 'best'; tg.checked = fs.tg !== false; gapI.value = fs.gap ? Math.round(fs.gap / 60000) : 0;
+    }
+    if (from.mode === 'train') { triesSel.value = String(fs.tries || 0); trNo.checked = !from.closesAt; trClose.disabled = trNo.checked; if (span > 0) trClose.value = toLocalInput(Date.now() + span) }
+    if (fs.quiz) { qzD.value = String(fs.quiz.d || 20); qzRec.checked = !!fs.quiz.rec }
+    pinCb.checked = !!fs.pin;
+    const other = cls.find(c => c.k !== from.cls);
+    if (!PER && other) csel.value = other.k;
+    attSel.onchange(); mode.onchange(); pinUpd(); sumUpd();
+  }
   const m = modal('Запуск: ' + (D.title || ''), body, { cls: 'mid', foot: [el('button', { class: 'g', onclick: () => m.close() }, 'Скасувати'), go] });
   go.onclick = async () => {
     err.textContent = '';
@@ -152,11 +190,19 @@ function runsView() {
         el('div', { class: 'lt' }, el('b', {}, r.title), el('span', { class: 'mu small' }, [r.cls, r.created ? fmtDate(r.created) + ' ' + fmtHM(r.created) : '', r.mode === 'live' ? (r.quiz ? '🏆 вікторина' : 'наживо') : r.mode === 'train' ? '🎯 тренування' + (r.closesAt ? ' до ' + fmtDT(r.closesAt) : '') : 'вікно: ' + (r.opensAt ? fmtDT(r.opensAt) : '') + ' – ' + (r.closesAt ? fmtDT(r.closesAt) : 'без кінця'), 'код ' + r.code].filter(Boolean).join(' · '))),
         el('span', { class: 'chip' }, st[0] + ' ' + st[1]),
         el('button', { class: 'small', onclick: () => location.hash = '#run/' + id }, 'Відкрити'),
+        el('button', { class: 'ib', title: 'Запустити ще раз (інший клас, ті самі налаштування)', 'aria-label': 'Запустити ще раз', onclick: () => relaunch(id) }, '↻'),
         el('button', { class: 'ib', title: 'Архів JSON', 'aria-label': 'Завантажити архів', onclick: () => archiveSession(id) }, '⬇'),
         el('button', { class: 'ib', title: 'Видалити', 'aria-label': 'Видалити запуск', onclick: () => deleteSession(id, r) }, '🗑')));
     });
   };
   ref.on('value', fn); TA.cleanup.push(() => ref.off('value', fn));
+}
+/* «↻ Запустити ще раз»: той самий тест (у теперішньому вигляді) з налаштуваннями цього запуску */
+async function relaunch(sid) {
+  const R = (await T('sessions/' + sid).once('value').catch(() => null))?.val();
+  if (!R) return toast('Запуск не знайдено', 'err');
+  if (!R.tid || !(await tdef(R.tid).once('value')).exists()) return toast('Тест цього запуску вже видалено — запустити ще раз не вийде', 'err');
+  launchDialog(R.tid, R);
 }
 const SESS_PARTS = ['sessions', 'skeys', 'att', 'ctl', 'claims', 'res', 'fb', 'fbl', 'man', 'win', 'alias', 'pinp', 'hints', 'hreq'];
 async function archiveSession(sid) {
