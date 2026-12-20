@@ -2,7 +2,7 @@
 (() => {
   if (window.__OLD) return;
   const qs = new URLSearchParams(location.search);
-  let UID = null, SID = null, S = null, SK = null, ME = null, N = null, A = null, CTL = {}, FB = null, player = null, fw = null;
+  let UID = null, AUID = null, SID = null, S = null, SK = null, ME = null, N = null, A = null, CTL = {}, FB = null, player = null, fw = null;
   const subs = [];                                   // активні підписки Firebase, щоб зняти при виході
   const on = (ref, ev, fn, err) => { ref.on(ev, fn, e => { console.warn(e); err && err(e) }); subs.push(() => ref.off(ev, fn)) };
   const offAll = () => { subs.splice(0).forEach(f => f()) };
@@ -44,7 +44,7 @@
   /* ---------- 2. сесія за кодом ---------- */
   async function join(code) {
     shell(el('div', { class: 'card center mu' }, 'Підключення…'));
-    try { UID = await signIn() } catch (e) { return fail('Не вдалося підключитися: ' + AE(e), () => join(code)) }
+    try { UID = AUID = await signIn() } catch (e) { return fail('Не вдалося підключитися: ' + AE(e), () => join(code)) }
     let c;
     try { c = (await T('codes/' + code).once('value')).val() } catch (e) { return fail('Немає зв’язку з сервером. Перевірте інтернет.', () => join(code)) }
     if (!c || !c.s) return codeScreen(code, 'Тест із таким кодом не знайдено. Перевірте код.');
@@ -55,7 +55,12 @@
     const saved = lsGet('ot_' + SID);
     if (saved && saved.sk) {
       const v = (await T('claims/' + SID + '/' + saved.sk).once('value')).val();
-      if (v === UID) { SK = saved.sk; ME = saved.me; return attemptFlow() }
+      if (v === AUID) { SK = saved.sk; ME = saved.me; return attemptFlow() }
+      // раніше входив сюди за PIN з цього пристрою: діє від імені своєї першої «сесії»
+      if (v && saved.as === v) {
+        const al = (await T('alias/' + SID + '/' + AUID).once('value').catch(() => null))?.val();
+        if (al && al.u === v) { UID = v; SK = saved.sk; ME = saved.me; return attemptFlow() }
+      }
     }
     if (S.state === 'done') return endedScreen();
     pickScreen();
@@ -74,9 +79,9 @@
       ul.textContent = '';
       const f = filt.value.trim().toLowerCase();
       list.filter(x => !f || fullName(x).toLowerCase().includes(f)).forEach(x => {
-        const taken = cl[x.k] && cl[x.k] !== UID;
-        ul.append(el('button', { class: 'rname' + (taken ? ' taken' : ''), disabled: taken, onclick: () => claim(x.k, { ln: x.ln, fn: x.fn, cls: S.clsName }, err) },
-          el('span', {}, fullName(x)), taken ? el('span', { class: 'mu small' }, 'вже увійшов') : ''));
+        const taken = cl[x.k] && cl[x.k] !== AUID;
+        ul.append(el('button', { class: 'rname' + (taken ? ' taken' : ''), onclick: () => claim(x.k, { ln: x.ln, fn: x.fn, cls: S.clsName }, err) },
+          el('span', {}, fullName(x)), taken ? el('span', { class: 'mu small' }, 'вже увійшов · 🔑 PIN') : ''));
       });
       if (!ul.children.length) ul.append(el('div', { class: 'mu small' }, list.length ? 'Нікого не знайдено' : 'Список класу порожній. Скористайтеся кнопкою нижче.'));
     };
@@ -98,18 +103,61 @@
     };
     shell(el('div', { class: 'card' }, el('h1', {}, 'Вхід без списку'),
       el('p', { class: 'mu' }, 'Для учнів, яких немає у списку класу (сімейна чи екстернатна форма навчання, нові учні). Учитель побачить позначку «гість».'),
+      el('p', { class: 'mu small' }, 'Якщо вчитель дав вам PIN-код, введіть прізвище та ім’я так само, як і минулого разу.'),
       el('label', {}, 'Прізвище', ln), el('label', {}, 'Ім’я', fn), el('label', {}, 'Клас', cls), el('label', {}, 'Примітка', note), err,
       el('div', { class: 'row' }, el('button', { class: 'g', onclick: pickScreen }, '← До списку'), el('button', { onclick: go }, 'Увійти'))));
     setTimeout(() => ln.focus(), 50);
   }
+  /* PIN учня: постійний код від учителя (вхід на контрольну й вхід з іншого пристрою) */
+  const pinCls = sk => sk.indexOf('g_') === 0 ? '_g' : S.cls;
+  // перевірка PIN правилами бази: запис доказу дозволено лише з правильним PIN
+  const pinProof = (sk, p) => T('pinp/' + SID + '/' + AUID).set({ k: sk, c: pinCls(sk), p }).then(() => true, () => false);
+  const withPin = (title, text, sk) => new Promise(done => askPinRaw(title, text, v => pinProof(sk, v), done));
+  function askPinRaw(title, text, check, done) {
+    const inp = el('input', { type: 'text', inputmode: 'numeric', maxlength: 4, autocomplete: 'off', placeholder: '• • • •', class: 'pinin', 'aria-label': 'PIN-код' });
+    const er = el('div', { class: 'err', role: 'alert' });
+    let busy = false, m = null, fin = false;
+    const go = async () => {
+      if (busy) return;
+      const v = inp.value.replace(/\D/g, '');
+      if (v.length !== 4) { er.textContent = 'PIN має 4 цифри'; return }
+      busy = true; er.textContent = '';
+      const ok = await check(v);
+      busy = false;
+      if (ok) { fin = true; m.close(); done(true) } else { er.textContent = 'Неправильний PIN. Перевірте картку від учителя.'; inp.select() }
+    };
+    inp.oninput = () => { inp.value = inp.value.replace(/\D/g, '').slice(0, 4); if (inp.value.length === 4) go() };
+    inp.onkeydown = e => { if (e.key === 'Enter') go() };
+    m = modal(title, el('div', {}, el('p', {}, text), inp, er,
+      el('p', { class: 'mu small' }, 'PIN видає вчитель. Немає PIN або забули — зверніться до вчителя.')),
+      { outside: false, onClose: () => { if (!fin) { fin = true; done(false) } }, foot: [el('button', { class: 'g', onclick: () => m.close() }, 'Скасувати'), el('button', { onclick: go }, 'Увійти')] });
+    setTimeout(() => inp.focus(), 60);
+  }
   async function claim(sk, me, err) {
     err.textContent = '';
-    try { await T('claims/' + SID + '/' + sk).set(UID) }
+    const needPin = !!(S.set && S.set.pin);
+    if (needPin && !(await withPin('Введіть свій PIN', fullName(me) + ': для цього тесту потрібен ваш PIN-код.', sk))) return;
+    let mine = false;
+    try { await T('claims/' + SID + '/' + sk).set(AUID); mine = true }
     catch (e) {
       const v = (await T('claims/' + SID + '/' + sk).once('value').catch(() => null));
-      if (!v || v.val() !== UID) { err.textContent = S.state === 'done' ? 'Тест уже завершено.' : 'Під цим іменем уже увійшли з іншого пристрою. Якщо це ви — попросіть учителя розблокувати ім’я.'; return }
+      mine = !!(v && v.val() === AUID);
+      if (!mine) {
+        if (S.state === 'done' && !(v && v.val())) { err.textContent = 'Тест уже завершено.'; return }
+        if (!(v && v.val())) { err.textContent = needPin ? 'Неправильний PIN.' : 'Не вдалося увійти. Спробуйте ще раз.'; return }
+        // ім’я зайняте: якщо це сам учень з іншого пристрою — PIN
+        if (!needPin && !(await withPin('Ім’я вже зайняте', 'Під іменем «' + fullName(me) + '» уже увійшли з іншого пристрою. Якщо це ви — введіть свій PIN-код, і ви продовжите з того самого місця.', sk))) {
+          err.textContent = 'Під цим іменем уже увійшли з іншого пристрою. Якщо це ви — введіть PIN або попросіть учителя розблокувати ім’я.'; return
+        }
+        const owner = v.val();
+        try { await T('alias/' + SID + '/' + AUID).set({ u: owner, at: SV() }) }
+        catch (x) { err.textContent = 'Не вдалося увійти з цього пристрою. Попросіть учителя розблокувати ім’я.'; return }
+        UID = owner; SK = sk; ME = me; lsSet('ot_' + SID, { sk, me, as: owner });
+        toast('🔑 Вхід за PIN: продовжуєте свій тест', 'ok');
+        return attemptFlow();
+      }
     }
-    SK = sk; ME = me; lsSet('ot_' + SID, { sk, me });
+    UID = AUID; SK = sk; ME = me; lsSet('ot_' + SID, { sk, me });
     attemptFlow();
   }
 
@@ -192,10 +240,21 @@
     let started = false, conn = true, pend = 0, fxCount = 0, builtSeed = null;
     const pendIds = {};
     const setSave = () => { if (player) player.setSaved(!conn ? 'off' : pend ? 'wait' : 'ok') };
+    // відповіді, ще не підтверджені сервером, дублюються на пристрої: переживуть перезавантаження без інтернету
+    const PK = 'ot_p_' + SID + '_' + UID + '_' + N;
+    const lsPend = (id, v) => { const o = lsGet(PK) || {}; if (v === undefined) delete o[id]; else o[id] = v; if (Object.keys(o).length) lsSet(PK, o); else try { localStorage.removeItem(PK) } catch (e) { } };
+    const offBar = el('div', { class: 'offbar', role: 'status', hidden: true }, '📡 Немає зв’язку з інтернетом. Відповіді збережено на цьому пристрої й буде надіслано автоматично, щойно зв’язок відновиться. Не закривайте сторінку.');
+    document.body.append(offBar); subs.push(() => offBar.remove());
+    let offT = null, wasOff = false;
     on(db.ref('.info/connected'), 'value', s => {
       conn = !!s.val(); setSave();
-      if (conn) { aRef.child('on').onDisconnect().set(false); aRef.child('on').set(true).catch(() => { }) }
+      clearTimeout(offT);
+      if (conn) {
+        aRef.child('on').onDisconnect().set(false); aRef.child('on').set(true).catch(() => { });
+        if (wasOff) { offBar.hidden = true; wasOff = false; toast('✓ Зв’язок відновлено' + (pend ? ', надсилаю відповіді…' : ', відповіді збережено'), 'ok') }
+      } else if (started) offT = setTimeout(() => { if (!conn) { offBar.hidden = false; wasOff = true } }, 3000);
     });
+    subs.push(() => clearTimeout(offT));
     const hb = setInterval(() => { aRef.child('hb').set(SV()).catch(() => { }) }, 15000);
     subs.push(() => clearInterval(hb));
 
@@ -278,6 +337,15 @@
       clear();
       const root = el('div', { class: 'proot' }); $app.append(root);
       const ans = {}; for (const id in (A.ans || {})) ans[id] = A.ans[id].v;
+      // дозаписати відповіді, які не дійшли до сервера минулого разу (зв’язок зник, сторінку закрили)
+      const lp = lsGet(PK) || {};
+      for (const id in lp) {
+        if (!S.qs[id]) { lsPend(id); continue }
+        if (canon(lp[id]) === canon(ans[id] === undefined ? null : ans[id])) { lsPend(id); continue }
+        if (lp[id] === null) delete ans[id]; else ans[id] = lp[id];
+        const c = ((A.ans || {})[id] && A.ans[id].c || 0) + 1;
+        aRef.child('ans/' + id).set(lp[id] === null ? null : { v: lp[id], at: SV(), c }).then(() => lsPend(id), e => { if (String(e).includes('PERMISSION')) lsPend(id) });
+      }
       const timers = {}, counts = {};
       let nvN = Object.keys(A.nv || {}).length, lastNv = null;
       player = Player(root, {
@@ -290,7 +358,8 @@
             delete pendIds[id];
             counts[id] = (counts[id] || (A.ans && A.ans[id] && A.ans[id].c) || 0) + 1;
             const val = GR.isEmpty(S.qs[id].t, v) ? null : { v, at: SV(), c: counts[id] };
-            aRef.child('ans/' + id).set(val).then(() => { pend = Math.max(0, pend - 1); setSave() }, e => { pend = Math.max(0, pend - 1); setSave(); if (String(e).includes('PERMISSION')) toast('Відповідь не прийнято: час вийшов або тест закрито', 'err') });
+            lsPend(id, val ? v : null);
+            aRef.child('ans/' + id).set(val).then(() => { lsPend(id); pend = Math.max(0, pend - 1); setSave() }, e => { lsPend(id); pend = Math.max(0, pend - 1); setSave(); if (String(e).includes('PERMISSION')) toast('Відповідь не прийнято: час вийшов або тест закрито', 'err') });
           }, typeof v === 'string' ? 700 : 150);
         },
         onNav(i) { aRef.child('cur').set(i).catch(() => { }); if (nvN++ < 400 && lastNv !== i) { lastNv = i; aRef.child('nv').push({ q: i + 1, a: SV() }).catch(() => { }) } },
@@ -334,6 +403,12 @@
       if (finishing) return; finishing = true;
       if (fw) { fw.stop(); fw = null }
       if (player) player.finish();
+      if (!already && !conn) {
+        offBar.hidden = true;
+        shell(el('div', { class: 'card center' }, el('div', { class: 'big' }, '📡'), el('h1', {}, 'Немає зв’язку'),
+          el('p', {}, 'Ваші відповіді збережено на цьому пристрої. Тест буде здано автоматично, щойно з’явиться інтернет.'),
+          el('p', { class: 'banner warn' }, 'Не закривайте й не оновлюйте цю сторінку, доки не побачите «Тест здано».')));
+      }
       if (!already) {
         // дочекатися збереження відкладених відповідей
         if (player) {
@@ -343,6 +418,7 @@
           if (Object.keys(upd).length) await aRef.update(upd).catch(() => { });
         }
         await aRef.update({ st: 'done', sub: SV(), why: why || 'user', fo: null }).catch(() => { });
+        try { localStorage.removeItem(PK) } catch (e) { }
       }
       try { if (document.fullscreenElement) document.exitFullscreen() } catch (e) { }
       offAll();
@@ -363,7 +439,11 @@
       el('p', { class: 'mu' }, S ? S.title : ''));
     const wait = el('div', { class: 'fbwait mu' }), res = el('div', {}), more = el('div', {});
     shell(box, wait, more, res);
-    if (!n) { wait.textContent = closed && S && S.closesAt ? 'Тест був відкритий до ' + fmtDT(S.closesAt) + '.' : 'Цей тест уже завершено.'; return }
+    if (!n) {
+      wait.textContent = closed && S && S.closesAt ? 'Тест був відкритий до ' + fmtDT(S.closesAt) + '.' : 'Цей тест уже завершено.';
+      if (S && SID && !SK) more.append(el('button', { class: 'g', onclick: pickScreen }, '🔑 Переглянути свої результати (за PIN)'));
+      return;
+    }
     // ще одна спроба у «Вікні часу»
     if (S.mode === 'window' && !closed && (!S.closesAt || now() < S.closesAt)) {
       const allowed = (st.att || 1) + Object.keys(CTL.allow || {}).length;

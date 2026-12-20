@@ -4,7 +4,7 @@ async function monitorView(sid) {
   if (!S) { mainEl.append(el('div', { class: 'panel empty' }, 'Запуск не знайдено. ', el('a', { href: '#runs' }, 'До запусків'))); return }
   if (S.o !== TA.uid) { mainEl.append(el('div', { class: 'panel empty' }, 'Це не ваш запуск.')); return }
   const SKV = (await T('skeys/' + sid).once('value')).val() || {}, K = SKV.k || {}, KF = SKV.fix || {};   // ключі й історія їх виправлень
-  let ATT = {}, CTL = {}, CL = {}, RES = {}, MAN = {}, ROS = {}, FBP = {}, open = null, sortBy = 'name', filt = 'all', demo = false, ready = false, pending = false, built = false;
+  let ATT = {}, CTL = {}, CL = {}, AL = {}, RES = {}, MAN = {}, ROS = {}, FBP = {}, open = null, sortBy = 'name', filt = 'all', demo = false, ready = false, pending = false, built = false;
   const subs = [];
   const on = (ref, fn) => { const h = s => { fn(s.val()); schedule() }; ref.on('value', h, e => toast(AE(e), 'err')); subs.push(() => ref.off('value', h)) };
   TA.cleanup.push(() => { subs.forEach(f => f()); clearInterval(tk) });
@@ -54,6 +54,7 @@ async function monitorView(sid) {
   on(T('att/' + sid), v => { ATT = v || {} });
   on(T('ctl/' + sid), v => { CTL = v || {} });
   on(T('claims/' + sid), v => { CL = v || {} });
+  on(T('alias/' + sid), v => { AL = v || {} });
   on(T('res/' + sid), v => { RES = v || {} });
   on(T('man/' + sid), v => { MAN = v || {} });
   on(db.ref('classes/' + TA.uid + '/' + S.cls + '/roster'), v => { ROS = v || {} });
@@ -146,7 +147,7 @@ async function monitorView(sid) {
     plus5: () => { if (S.endAt) T('sessions/' + sid + '/endAt').set(S.endAt + 300000) },
     finish: async () => {
       if (!(await ask('Завершити тест для всіх?', 'Учні, які ще не здали, здадуть тест автоматично з тими відповідями, що встигли дати.', 'Завершити', true))) return;
-      const u = { ['tests/sessions/' + sid + '/state']: 'done', ['tests/sessions/' + sid + '/endedAt']: SV(), ['tests/my/' + TA.uid + '/' + sid + '/state']: 'done' };
+      const u = { ['tests/sessions/' + sid + '/state']: 'done', ['tests/sessions/' + sid + '/endedAt']: SV(), ['tests/my/' + TA.uid + '/' + sid + '/state']: 'done', ['tests/my/' + TA.uid + '/' + sid + '/endedAt']: SV() };
       for (const uid in ATT) { const L = latest(uid); if (L && L.a.st !== 'done') { u['tests/att/' + sid + '/' + uid + '/' + L.n + '/st'] = 'done'; u['tests/att/' + sid + '/' + uid + '/' + L.n + '/why'] = 'teacher'; u['tests/att/' + sid + '/' + uid + '/' + L.n + '/sub'] = SV() } }
       await db.ref().update(u);
       if (SCRIPT_URL) setTimeout(act.journal, 2500);   // дочекатися оцінок усіх здач
@@ -240,7 +241,10 @@ async function monitorView(sid) {
       const stl = lk ? ['lock', '🔒 заблоковано'] : a.st === 'done' ? ['done', '✓ здано' + (a.why === 'time' ? ' (час)' : a.why === 'fx' ? ' (виходи)' : a.why === 'teacher' ? ' (вчитель)' : '')] : a.st === 'wait' ? ['', 'у лобі'] : ['run', 'зараз на П' + (S.order.indexOf(curId) + 1)];
       const tr = el('tr', { class: open === uid ? 'sel' : '', onclick: () => openDrawer(uid) },
         el('td', { class: 'sticky sname' }, el('span', { class: 'dot' + (a.st === 'done' ? '' : onl ? ' on' : ' lost'), title: a.st === 'done' ? '' : onl ? 'на зв’язку' : 'немає зв’язку' }),
-          el('b', {}, demo ? '•••••' : fullName(a)), a.guest ? el('span', { class: 'tag' }, 'гість') : '', rw.n > 1 ? el('span', { class: 'tag' }, 'спроба ' + rw.n) : '', el('span', { class: 'stl ' + stl[0] }, stl[1])));
+          el('b', {}, demo ? '•••••' : fullName(a)), a.guest ? el('span', { class: 'tag' }, 'гість') : '', rw.n > 1 ? el('span', { class: 'tag' }, 'спроба ' + rw.n) : '',
+          Object.values(AL).some(x => x && x.u === uid) ? el('span', { class: 'tag', title: 'Продовжував з іншого пристрою за PIN' }, '🔑') : '',
+          a.st !== 'done' && !onl ? el('span', { class: 'tag off', title: 'Немає зв’язку з пристроєм учня. Відповіді збережено на пристрої й надійдуть, щойно зв’язок відновиться.' }, '📡 офлайн') : '',
+          el('span', { class: 'stl ' + stl[0] }, stl[1])));
       S.order.forEach(id => {
         if (rw.my.indexOf(id) < 0) { tr.append(el('td', { class: 'c' }, el('span', { class: 'cell na', title: 'Це питання учневі не дісталося' }, '·'))); return }
         const st = r && r.q[id] ? r.q[id].st : ((a.ans || {})[id] ? 'pend' : 'none');
@@ -389,8 +393,11 @@ async function monitorView(sid) {
       acts.append(el('button', { class: 'g small', onclick: async () => { if (await ask('Дозволити ще одну спробу?', 'Учень побачить кнопку «Почати спробу ' + (n + 1) + '». Попередня спроба збережеться.', 'Дозволити')) T('ctl/' + sid + '/' + uid + '/allow/' + (n + 1)).set(true) } }, '↻ Дозволити ще спробу'));
     }
     acts.append(el('button', { class: 'g small', title: 'Учень зможе увійти під своїм іменем з іншого пристрою. Відповіді перенесуться, поки цей кабінет відкритий.', onclick: async () => { if (await ask('Розблокувати ім’я?', 'Учень зможе увійти під цим іменем з іншого пристрою (наприклад, після збою). Відповіді перенесуться автоматично, поки цей кабінет відкритий.', 'Розблокувати')) { await T('claims/' + sid + '/' + a.sk).remove(); toast('Ім’я розблоковано') } } }, '🔑 Розблокувати ім’я'));
+    if (a.sk) acts.append(el('button', { class: 'g small', title: 'Постійний PIN учня: для тестів з PIN і для входу з іншого пристрою', onclick: () => PINS.forStudent(S.cls, a.sk, fullName(a)) }, '🔑 PIN'));
     if (a.guest && S.cls) acts.append(el('button', { class: 'g small', onclick: async () => { const k = slug(a.fn + ' ' + a.ln); await db.ref('classes/' + TA.uid + '/' + S.cls + '/roster/' + k).set({ ln: a.ln, fn: a.fn }); toast(fullName(a) + ' додано до списку класу ' + S.clsName, 'ok') } }, '＋ До списку класу'));
     body.append(acts);
+    const viaPin = Object.values(AL).filter(x => x && x.u === uid).map(x => x.at).sort();
+    if (viaPin.length) body.append(el('div', { class: 'banner small' }, '🔑 Входив з іншого пристрою за PIN: ' + viaPin.map(fmtDT).join(', ')));
     if (lk) body.append(el('div', { class: 'banner err' }, a.lk ? '🔒 Тест заблоковано автоматично після ' + Object.keys(a.fx || {}).length + ' виходів.' : '🔒 Тест заблоковано вами.'));
     // стрічка часу: на якому питанні був учень + виходи зі сторінки
     const fx = fxList(a);

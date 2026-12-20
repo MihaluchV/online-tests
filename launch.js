@@ -33,11 +33,15 @@ async function launchDialog(tid) {
   const sumEl = el('div', { class: 'mu small' });
   const sumUpd = () => { sumEl.textContent = (S.pace === 'teacher' ? 'Темп за вчителем' : 'Вільний темп') + ' · ' + (S.limit ? Math.round(S.limit / 60) + ' хв' : 'без ліміту часу') + ' · виходи: ' + ({ off: 'не фіксуються', log: 'фіксуються', warn: 'попередження', lock: 'блокування після ' + S.fxN, submit: 'автоздача після ' + S.fxN })[S.fx] + ' · учень бачить: ' + ({ none: 'нічого', score: 'бал і оцінку', marks: '+ правильні/ні', keys: '+ відповіді' })[S.show] + (S.show !== 'none' ? (S.when === 'pub' ? ' (після публікації)' : ' (одразу)') : '') };
   sumUpd();
+  const pinCb = el('input', { type: 'checkbox' }), pinInfo = el('span', { class: 'mu small' });
+  const pinUpd = async () => { pinInfo.textContent = ''; if (!pinCb.checked || !csel.value) return; const c = await PINS.count(csel.value); pinInfo.textContent = c.have < c.total ? '⚠ PIN мають ' + c.have + ' з ' + c.total + ' учнів класу. Решта не зможе ввійти — створіть PIN у розділі «PIN учнів».' : '✓ PIN мають усі учні класу (' + c.total + ').'; pinInfo.className = c.have < c.total ? 'banner warn small' : 'mu small' };
+  pinCb.onchange = pinUpd; csel.addEventListener('change', pinUpd);
   const err = el('div', { class: 'err' });
   const go = el('button', {}, '▶ Створити запуск');
   const body = el('div', {},
     bad.length ? el('div', { class: 'banner warn' }, '⚠ Є що виправити в питаннях: ' + bad.join(', ') + '. Можна запускати, але перевірте ці питання.') : '',
     el('label', {}, 'Клас', csel), el('label', {}, 'Режим', mode), winBox,
+    el('label', { class: 'chk', title: 'Учень вводить свій постійний PIN-код — ніхто не зайде під чужим ім’ям. Гості без PIN не зможуть увійти.' }, pinCb, '🔑 Вимагати PIN учня при вході (контрольна)'), pinInfo,
     el('div', { class: 'fieldset' }, el('legend', {}, 'Налаштування'), sumEl, el('button', { class: 'g small', style: { marginTop: '8px' }, onclick: async () => { const s = await settingsModal({ set: S }, null, true); if (s) { S = s; sumUpd() } } }, '⚙ Змінити для цього запуску')),
     hasDraw ? el('p', { class: 'mu small' }, '🎲 У тесті є випадкова вибірка: кожен учень отримає свій набір питань. Темп «за вчителем» для такого тесту недоступний — буде вільний.') : '',
     el('p', { class: 'mu small' }, 'Після створення учні зможуть зайти за кодом і чекатимуть у лобі, доки ви не натиснете «Старт».'), err);
@@ -57,7 +61,7 @@ async function launchDialog(tid) {
         if (W.closesAt && W.closesAt <= Math.max(W.opensAt, Date.now())) { err.textContent = 'Дата закриття має бути пізніше за відкриття й за поточний час'; go.disabled = false; go.textContent = '▶ Створити запуск'; return }
         if (!SCRIPT_URL) { err.textContent = 'Для «Вікна часу» потрібна адреса Apps Script у config.js'; go.disabled = false; go.textContent = '▶ Створити запуск'; return }
       }
-      const sid = await createSession(tid, D, csel.value, mode.value, S, W);
+      const sid = await createSession(tid, D, csel.value, mode.value, Object.assign({}, S, { pin: pinCb.checked || null }), W);
       m.close(); location.hash = '#run/' + sid;
     } catch (e) { err.textContent = 'Не вдалося: ' + AE(e); go.disabled = false; go.textContent = '▶ Створити запуск' }
   };
@@ -87,11 +91,19 @@ async function createSession(tid, D, cid, mode, S, W) {
 
 /* ---------- список запусків ---------- */
 function runsView() {
-  const list = el('div', { class: 'list' });
-  mainEl.append(el('div', { class: 'thead' }, el('h1', {}, 'Запуски')), list);
+  const list = el('div', { class: 'list' }), archBox = el('div', { class: 'list', style: { display: 'none' } });
+  let MY = {};
+  const tA = el('button', { class: 'on' }, 'Запуски'), tB = el('button', {}, '🗄 Архів');
+  const tab = a => { tA.classList.toggle('on', !a); tB.classList.toggle('on', a); list.style.display = a ? 'none' : ''; archBox.style.display = a ? '' : 'none' };
+  tA.onclick = () => tab(false); tB.onclick = () => tab(true);
+  mainEl.append(el('div', { class: 'thead' }, el('h1', {}, 'Запуски'), el('div', { class: 'grow' }),
+    el('button', { class: 'g small', title: 'Перенести давні закриті запуски на Google Диск', onclick: () => BK.archiveDialog(MY) }, '🗄 Архівувати старі'),
+    el('button', { class: 'g small', title: 'Відновити запуск із файлу (⬇ JSON) або з тижневої резервної копії', onclick: BK.restoreFile }, '⬆ Відновити з файлу')),
+    el('div', { class: 'tabs', style: { margin: '0 0 12px' } }, tA, tB), list, archBox);
+  BK.archiveView(archBox, n => { tB.textContent = '🗄 Архів' + (n ? ' (' + n + ')' : '') });
   const ST = { lobby: ['🟡', 'лобі'], run: ['🟢', 'триває'], pause: ['⏸', 'пауза'], done: ['⏹', 'завершено'] };
   const ref = T('my/' + TA.uid), fn = s => {
-    const v = s.val() || {}; list.textContent = '';
+    const v = MY = s.val() || {}; list.textContent = '';
     const ids = Object.keys(v).sort((a, b) => (v[b].created || 0) - (v[a].created || 0));
     if (!ids.length) list.append(el('div', { class: 'panel empty' }, 'Запусків ще немає. Відкрийте тест і натисніть «▶ Запустити».'));
     ids.forEach(id => {
@@ -106,10 +118,11 @@ function runsView() {
   };
   ref.on('value', fn); TA.cleanup.push(() => ref.off('value', fn));
 }
-const SESS_PARTS = ['sessions', 'skeys', 'att', 'ctl', 'claims', 'res', 'fb', 'fbl', 'man', 'win'];
+const SESS_PARTS = ['sessions', 'skeys', 'att', 'ctl', 'claims', 'res', 'fb', 'fbl', 'man', 'win', 'alias', 'pinp'];
 async function archiveSession(sid) {
-  const out = { format: 'online-tests-session', v: 1, exported: Date.now() };
+  const out = { format: 'online-tests-session', v: 1, exported: Date.now(), sid };
   for (const p of SESS_PARTS) out[p] = (await T(p + '/' + sid).once('value').catch(() => null))?.val() || null;
+  out.my = (await T('my/' + TA.uid + '/' + sid).once('value').catch(() => null))?.val() || null;
   const nm = ((out.sessions && out.sessions.title) || 'test') + '_' + ((out.sessions && out.sessions.clsName) || '') + '_' + fmtDate(Date.now());
   const a = el('a', { href: URL.createObjectURL(new Blob([JSON.stringify(out)], { type: 'application/json' })), download: nm.replace(/[^\p{L}\p{N} _.-]+/gu, '').replace(/\s+/g, '_') + '.json' });
   document.body.append(a); a.click(); a.remove();

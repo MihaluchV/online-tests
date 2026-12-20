@@ -53,7 +53,7 @@ function shellT() {
   const who = TA.prof ? [TA.prof.last, TA.prof.first].filter(Boolean).join(' ') || TA.prof.login : '';
   const side = el('aside', { class: 'side' },
     el('div', { class: 'brand' }, el('span', { class: 'logo' }, '✓'), el('b', {}, 'Онлайн-тести')),
-    nav('tests', '📝', 'Тести'), nav('runs', '▶', 'Запуски'), nav('bank', '📚', 'Банк'), nav('journal', '📒', 'Журнал'), nav('settings', '⚙', 'Налаштування'),
+    nav('tests', '📝', 'Тести'), nav('runs', '▶', 'Запуски'), nav('bank', '📚', 'Банк'), nav('journal', '📒', 'Журнал'), nav('pins', '🔑', 'PIN учнів'), nav('settings', '⚙', 'Налаштування'),
     el('div', { class: 'spacer' }),
     el('button', { class: 'nav', title: 'Тема', onclick: () => setTheme(isDark() ? 'light' : 'dark') }, el('span', { class: 'ni' }, '◐'), el('span', {}, 'Світла / темна')),
     el('button', { class: 'nav collapse', title: 'Згорнути панель', onclick: () => { app.classList.toggle('collapsed'); try { localStorage.setItem('ot_side', app.classList.contains('collapsed') ? '1' : '') } catch (e) { } } }, el('span', { class: 'ni' }, '⇤'), el('span', {}, 'Згорнути')),
@@ -76,6 +76,7 @@ function route() {
   if (v === 'settings') return settingsView();
   if (v === 'journal') return journalView();
   if (v === 'bank') return BANK.view();
+  if (v === 'pins') return PINS.view();
   testsView();
 }
 addEventListener('hashchange', () => { if (TA.uid) route() });
@@ -87,6 +88,7 @@ async function settingsView() {
     el('div', { class: 'panel' }, el('h2', { style: { marginTop: 0 } }, 'Списки класів'),
       el('p', {}, 'Тести використовують списки класів із Клас-коду. Класів у вас: ', el('b', {}, String(Object.keys(TA.classes).length)), '.'),
       el('a', { href: KLASKOD_URL, target: '_blank', rel: 'noopener' }, 'Відкрити Клас-код, щоб додати клас або оновити список ↗')),
+    BK.settingsPanel(),
     el('div', { class: 'panel' }, el('p', { class: 'mu small' }, 'Версія ' + APP_VER)));
   const g = await IMG.token();
   box.textContent = '';

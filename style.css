@@ -451,3 +451,22 @@ table.mt { border-collapse: separate; border-spacing: 0; width: 100%; font-size:
   body.prdrawer .dq { break-inside: avoid }
 }
 @media print { body.prdrawer .dq label { display: none !important } body.prdrawer .drawer * { -webkit-print-color-adjust: exact; print-color-adjust: exact } }
+
+/* ---------- етап 5.7: офлайн, PIN, архів ---------- */
+.offbar { position: fixed; left: 0; right: 0; top: 0; z-index: 60; padding: 10px 16px; background: #b45309; color: #fff; font: 600 15px/1.4 var(--font); text-align: center; box-shadow: 0 4px 16px rgba(0,0,0,.2) }
+.offbar[hidden] { display: none }
+.tag.off { background: var(--part-bg); color: #92400e }
+.pinin { font: 800 32px/1.2 var(--mono); letter-spacing: .5em; text-align: center; max-width: 220px; margin: 6px auto; display: block; padding-left: .5em }
+.pinbig { font-size: 44px; font-weight: 800; letter-spacing: .25em; margin: 8px 0 12px; color: var(--pri-d) }
+.pintbl { width: 100%; border-collapse: collapse } .pintbl th, .pintbl td { padding: 7px 10px; border-bottom: 1px solid var(--line); text-align: left }
+.pintbl td.r { text-align: right; white-space: nowrap } .pintbl .pinc { font-size: 17px; letter-spacing: .15em }
+.archlist { max-height: 46vh; overflow: auto; margin-top: 10px; border-top: 1px solid var(--line); padding-top: 6px }
+.archlist .chk { margin: 6px 0 }
+.pinprint { display: none }
+@media print {
+  body.prpins > *:not(.pinprint) { display: none !important }
+  body.prpins .pinprint { display: grid !important; grid-template-columns: 1fr 1fr; gap: 8mm }
+  .pincard { border: 1px dashed #888; border-radius: 6px; padding: 5mm; break-inside: avoid; color: #000 }
+  .pincard .pc-n { font-weight: 700; font-size: 15pt } .pincard .pc-p { font-size: 20pt; margin: 3mm 0 } .pincard .pc-p b { letter-spacing: .2em }
+  .pincard .pc-c, .pincard .pc-h { color: #444 } .pincard .pc-u { word-break: break-all }
+}
