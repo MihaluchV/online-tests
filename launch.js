@@ -42,7 +42,7 @@ async function launchDialog(tid) {
     go.disabled = true; go.textContent = 'Створюю…';
     try {
       // зображення ще не опубліковані на сайті?
-      const urls = []; D.order.forEach(id => { const q = D.qs[id]; if (q.img) urls.push(q.img); (q.opts || []).forEach(o => o.img && urls.push(o.img)) });
+      const urls = []; D.order.forEach(id => { const q = D.qs[id]; if (q.img) urls.push(q.img); if (q.pic) urls.push(q.pic); (q.opts || []).concat(q.cards || []).forEach(o => o.img && urls.push(o.img)) });
       const miss = await IMG.missing(urls);
       if (miss.length && !(await ask('Зображення ще публікуються', el('p', {}, miss.length + ' зображень ще недоступні на сайті (GitHub Pages оновлюється 1–2 хв). Учні можуть їх не побачити. Запустити все одно?'), 'Запустити'))) { go.disabled = false; go.textContent = '▶ Створити запуск'; return }
       let W = null;

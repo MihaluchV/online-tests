@@ -284,6 +284,19 @@ async function monitorView(sid) {
         const n = answers.filter(v => Array.isArray(v) ? v.includes(o.id) : v === o.id).length;
         box.append(el('div', { class: 'distrow' + (C.includes(o.id) ? ' key' : '') }, el('span', {}, (C.includes(o.id) ? '✓ ' : '') + (o.t || '🖼 ' + (i + 1))), el('span', { class: 'b' }, el('i', { style: { width: (answers.length ? n / answers.length * 100 : 0) + '%' } })), el('b', { class: 'mono' }, String(n))));
       });
+    } else if (IX.choices(q, k)) {
+      const { opts, C } = IX.choices(q, k);
+      opts.forEach(o => {
+        const n = answers.filter(v => [].concat(v || []).includes(o.id)).length;
+        box.append(el('div', { class: 'distrow' + (C.includes(o.id) ? ' key' : '') }, el('span', {}, (C.includes(o.id) ? '✓ ' : '') + o.t), el('span', { class: 'b' }, el('i', { style: { width: (answers.length ? n / answers.length * 100 : 0) + '%' } })), el('b', { class: 'mono' }, String(n))));
+      });
+    } else if (q.t === 'area' && q.mode === 'pin') {
+      box.append(IX.heat(q, k, answers));
+    } else if (IX.items(q, k, {})) {
+      const base = IX.items(q, k, {}), okN = base.map(() => 0);
+      answers.forEach(v => IX.items(q, k, v).forEach((x, i) => { if (x.ok) okN[i]++ }));
+      box.append(el('div', { class: 'mu small', style: { marginBottom: '4px' } }, 'Скільки учнів виконали кожен елемент правильно:'));
+      base.forEach((x, i) => box.append(el('div', { class: 'distrow' }, el('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis' } }, x.n), el('span', { class: 'b' }, el('i', { style: { width: (answers.length ? okN[i] / answers.length * 100 : 0) + '%', background: 'var(--ok)' } })), el('b', { class: 'mono' }, okN[i] + '/' + answers.length))));
     } else {
       const cnt = {}; answers.forEach(v => { const t = QV.ansText(q, v); cnt[t] = (cnt[t] || 0) + 1 });
       Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a]).slice(0, 12).forEach(t => box.append(el('div', { class: 'distrow' }, el('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis' } }, t), el('span', { class: 'b' }, el('i', { style: { width: cnt[t] / answers.length * 100 + '%' } })), el('b', { class: 'mono' }, String(cnt[t])))));

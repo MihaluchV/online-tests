@@ -309,3 +309,107 @@ table.mt { border-collapse: separate; border-spacing: 0; width: 100%; font-size:
 .gbar { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; position: relative }
 .gbar i { display: block; width: 100%; border-radius: 6px 6px 0 0; min-height: 2px } .gbar .gl { font: 700 13px var(--mono); margin-top: 4px } .gbar .gv { font: 700 12px var(--mono); color: var(--ink2); margin-bottom: 2px }
 .mt.qa tbody tr td { white-space: normal }
+
+/* ===== етап 3: інтерактивні типи ===== */
+.chip2, .tok, .cghead, .ztap, .pin, .tchk { min-height: 0; font-weight: 500 }
+.chip2:disabled, .tok:disabled, .cghead:disabled, .ztap:disabled, .pin:disabled, .tchk:disabled { opacity: 1; cursor: default }
+/* картки й мітки */
+.chip2 { background: var(--card); color: var(--ink); border: 1.5px solid var(--line2); border-radius: 999px; padding: 8px 14px; font-size: 15px; min-height: 40px; box-shadow: 0 1px 2px rgba(15, 23, 42, .08); cursor: grab; user-select: none; -webkit-user-select: none; max-width: 100%; text-align: left; overflow-wrap: anywhere }
+.chip2:hover:not(:disabled) { background: var(--card); border-color: var(--pri) }
+.chip2.wimg { border-radius: 12px; flex-direction: column; padding: 6px } .chip2 img { max-height: 72px; max-width: 120px; border-radius: 6px; pointer-events: none }
+.chip2.picked { border-color: var(--pri); background: var(--pri-t); color: var(--pri-d); box-shadow: 0 0 0 3px var(--pri-t) }
+.chip2.dragging { opacity: .35 }
+.chip2.ghost { box-shadow: 0 12px 28px rgba(15, 23, 42, .25); border-color: var(--pri); opacity: .95 }
+.chip2.is-ok { border-color: var(--ok); background: var(--ok-bg) } .chip2.is-bad { border-color: var(--bad); background: var(--bad-bg) }
+.chip2.is-ok::before { content: '✓'; color: var(--ok); font-weight: 800 } .chip2.is-bad::before { content: '✗'; color: var(--bad); font-weight: 800 }
+.cbank { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px; border: 1.5px dashed var(--line2); border-radius: var(--r-lg); min-height: 64px; background: var(--bg); margin-bottom: 12px; transition: border-color .15s, background .15s }
+.cbank.empty { justify-content: center; align-items: center } .cbank.empty::after { content: attr(data-empty); color: var(--ink3); font-size: 14px }
+.cbank.over, .cgroup.over { border-color: var(--pri); background: var(--pri-t) }
+.cgroups { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px }
+.cgroup { border: 1.5px solid var(--line2); border-radius: var(--r-lg); background: var(--card); display: flex; flex-direction: column; min-height: 120px; transition: border-color .15s, background .15s, box-shadow .15s }
+.cgroup.none { border-style: dashed; background: var(--bg) }
+.cghead { background: var(--none-bg); color: var(--ink); border: 0; border-bottom: 1px solid var(--line); border-radius: 14px 14px 0 0; justify-content: flex-start; padding: 10px 12px; font-weight: 700; text-align: left; width: 100% }
+.cghead:hover:not(:disabled) { background: var(--pri-t); color: var(--ink) }
+.cgbody { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px; align-content: flex-start; flex: 1 }
+.picking .cgroup, .picking .cbank, .picking .zone { box-shadow: 0 0 0 3px var(--pri-t); cursor: copy }
+/* таблиця */
+.itblw { overflow-x: auto; -webkit-overflow-scrolling: touch; border: 1px solid var(--line); border-radius: var(--r) }
+.itbl { border-collapse: collapse; width: 100%; font-size: 15px }
+.itbl td, .itbl th { border: 1px solid var(--line); padding: 6px 8px; vertical-align: middle; text-align: center; min-width: 64px }
+.itbl tr > :first-child { border-left: 0 } .itbl tr > :last-child { border-right: 0 } .itbl tr:first-child > * { border-top: 0 } .itbl tr:last-child > * { border-bottom: 0 }
+.itbl th { background: var(--none-bg); font-weight: 700 }
+.itbl .tin { min-height: 38px; padding: 6px 8px; font-size: 16px; width: auto; max-width: 100% } .itbl select.tin { min-width: 90px }
+.itbl td.ask { background: var(--pri-t) }
+.tchk { width: 36px; height: 36px; min-height: 36px; padding: 0; background: var(--card); border: 2px solid var(--line2); color: var(--pri-d); font-size: 20px; font-weight: 800; border-radius: 8px }
+.tchk:hover:not(:disabled) { background: var(--card); border-color: var(--pri) } .tchk[aria-checked="true"] { border-color: var(--pri); background: var(--pri-t) }
+.itbl td.is-ok { background: var(--ok-bg) } .itbl td.is-bad { background: var(--bad-bg) } .tkey { color: var(--ok); font-weight: 700; font-size: 13px; margin-top: 4px }
+/* виділення */
+.seltext { line-height: 2.1; font-size: 17px; white-space: pre-wrap; overflow-wrap: anywhere; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r); background: var(--card); margin: 0 }
+.seltext.code { font-family: var(--mono, ui-monospace, Menlo, Consolas, monospace); font-size: 15px; line-height: 2; overflow-x: auto; overflow-wrap: normal; white-space: pre }
+.tok { display: inline; background: transparent; color: inherit; font: inherit; padding: 2px 1px; margin: 0; border: 0; border-radius: 4px; border-bottom: 2px dotted var(--line2); cursor: pointer; line-height: inherit; vertical-align: baseline }
+.tok:hover:not(:disabled) { background: var(--pri-t); color: inherit }
+.tok.on { background: #FDE68A; color: #111 !important; border-bottom-color: #D97706; box-shadow: 0 0 0 2px #FDE68A }
+.tok.is-key { border-bottom: 3px solid #10B981 } .tok.is-key.on { background: #A7F3D0; box-shadow: 0 0 0 2px #10B981; color: #064E3B !important } .tok.is-bad { background: #FECACA; box-shadow: 0 0 0 2px #EF4444; color: #7F1D1D !important }
+/* шкала */
+.ixsld { padding: 4px 4px 0 }
+.swrap { padding: 38px 14px 6px }
+.strack { position: relative; height: 10px; border-radius: 999px; background: var(--line); cursor: pointer }
+.strack::before { content: ''; position: absolute; inset: -16px 0 }
+.sfill { position: absolute; top: 0; bottom: 0; border-radius: 999px; background: var(--pri) }
+.skey { position: absolute; top: -5px; bottom: -5px; border-radius: 4px; background: var(--ok); opacity: .45; display: none }
+.sthumb { position: absolute; top: 50%; width: 30px; height: 30px; margin: -15px 0 0 -15px; border-radius: 50%; background: #fff; border: 3px solid var(--pri); box-shadow: 0 2px 6px rgba(15, 23, 42, .25); cursor: grab; touch-action: none }
+.sthumb:focus-visible { outline: 3px solid var(--pri-t); outline-offset: 2px }
+.sbub { position: absolute; bottom: 34px; left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--card); font: 700 13px/1 var(--font); padding: 5px 8px; border-radius: 6px; white-space: nowrap; pointer-events: none }
+.ixsld.unset .sfill { opacity: .25 } .ixsld.unset .sthumb { border-color: var(--line2) } .ixsld.unset .sbub { background: var(--ink3) } .ixsld.unset .sbub::after { content: ' ?' }
+.ixsld.range .sthumb + .sthumb .sbub { bottom: auto; top: 34px }
+.ixsld.range .swrap { padding-bottom: 38px }
+.sends { display: flex; justify-content: space-between; color: var(--ink3); font-size: 13px; padding: 2px 4px 10px }
+.srow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap } .snum { width: 110px; min-height: 40px; text-align: center; font-weight: 700 }
+/* зображення з областями, зонами й позначками */
+.ipic { position: relative; display: block; width: 100%; max-width: 760px; margin: 0 auto; border-radius: var(--r); overflow: hidden; border: 1px solid var(--line); background: #fff; line-height: 0; -webkit-user-select: none; user-select: none }
+.ipic > img { width: 100%; height: auto; display: block; -webkit-touch-callout: none }
+.iov { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible }
+.iov .reg { fill: rgba(14, 165, 233, .10); stroke: var(--pri); stroke-width: 2; stroke-dasharray: 6 4; pointer-events: all; cursor: pointer; transition: fill .15s }
+.iov .reg:hover { fill: rgba(14, 165, 233, .22) } .iov .reg:focus { outline: none; stroke-width: 3; stroke-dasharray: none }
+.iov .reg.on { fill: rgba(14, 165, 233, .38); stroke-dasharray: none; stroke-width: 3 }
+.iov .reg.is-key { stroke: var(--ok); stroke-dasharray: none; stroke-width: 3 } .iov .reg.is-key.on { fill: rgba(16, 185, 129, .35) } .iov .reg.is-bad { stroke: var(--bad); fill: rgba(239, 68, 68, .3) }
+.iov .reg.keyonly { fill: rgba(16, 185, 129, .15); pointer-events: none }
+.ipic.kbd:focus-visible { outline: 3px solid var(--pri); outline-offset: 2px }
+.pins { position: absolute; inset: 0; pointer-events: none }
+.pin { position: absolute; pointer-events: auto; width: 30px; height: 30px; min-height: 30px; padding: 0; margin: -36px 0 0 -15px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); background: #DC2626; border: 2px solid #fff; box-shadow: 0 2px 6px rgba(0, 0, 0, .35); color: #fff; font: 800 13px/1 var(--font); touch-action: none }
+.pin:hover:not(:disabled) { background: #B91C1C } .pin > span { display: block; transform: rotate(45deg) }
+.pin.is-ok { background: var(--ok) } .pin.is-bad { background: #6B7280 }
+.ipic:not(.full) > img { cursor: crosshair }
+.pcur { position: absolute; width: 26px; height: 26px; margin: -13px 0 0 -13px; border: 2px solid var(--pri); border-radius: 50%; display: none; pointer-events: none; box-shadow: 0 0 0 2px #fff }
+.ipic.kbd .pcur { display: block }
+.dot { position: absolute; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 0 0 1.5px #0F172A, 0 1px 4px rgba(0, 0, 0, .4) } .dot.is-ok { background: var(--ok) } .dot.is-bad { background: #DC2626 }
+.zone { position: absolute; border: 2px dashed var(--pri); background: rgba(14, 165, 233, .12); box-shadow: 0 0 0 2px rgba(255, 255, 255, .9); border-radius: 6px; display: flex; align-items: center; justify-content: center; line-height: 1.2; transition: background .15s, box-shadow .15s }
+.zone.over { background: rgba(14, 165, 233, .35); box-shadow: 0 0 0 3px var(--pri) }
+.zone.filled { border-style: solid; background: rgba(14, 165, 233, .06) }
+.zone.is-ok { border-color: var(--ok); background: rgba(16, 185, 129, .18) } .zone.is-bad { border-color: var(--bad); background: rgba(239, 68, 68, .18) }
+.znum { position: absolute; top: -10px; left: -10px; width: 22px; height: 22px; border-radius: 50%; background: var(--pri); color: #fff; font: 800 12px/22px var(--font); text-align: center; z-index: 4; pointer-events: none }
+.zone.is-ok .znum { background: var(--ok) } .zone.is-bad .znum { background: var(--bad) }
+.ztap { position: absolute; inset: 0; background: transparent; border: 0; padding: 0; border-radius: 4px; z-index: 1 } .ztap:hover:not(:disabled) { background: rgba(14, 165, 233, .12) }
+.zone .chip2 { position: relative; z-index: 3; flex: 0 0 auto; font-size: 13px; padding: 4px 10px; min-height: 28px; max-width: min(170px, 44vw); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; line-height: 1.3 }
+.ixlbl .ipic { overflow: visible; margin-bottom: 12px }
+.lbank { margin-top: 4px }
+/* редактор областей і зон */
+.edpic { position: relative; touch-action: none } .edpic > img { cursor: crosshair }
+.edpic .iov .reg { pointer-events: none } .edpic.tool-m .iov .reg { pointer-events: all; cursor: move } .edpic .iov .reg.sel { stroke: #F59E0B; stroke-width: 3; stroke-dasharray: none }
+.edpic .iov .reg.ok { stroke: var(--ok); fill: rgba(16, 185, 129, .2) } .edpic .iov .draft { fill: rgba(245, 158, 11, .2); stroke: #F59E0B; stroke-width: 2; vector-effect: non-scaling-stroke; pointer-events: none }
+.edpic .vtx { position: absolute; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: #F59E0B; border: 2px solid #fff; pointer-events: none }
+.edzone { position: absolute; border: 2px solid var(--pri); background: rgba(14, 165, 233, .18); border-radius: 4px; line-height: 1.2; color: #0F172A; font: 700 12px/1.2 var(--font); padding: 2px 4px; overflow: hidden; cursor: move; touch-action: none }
+.edzone.sel { border-color: #F59E0B; background: rgba(245, 158, 11, .25) }
+.edzone .rsz { position: absolute; right: 0; bottom: 0; width: 14px; height: 14px; background: var(--pri); cursor: nwse-resize }
+.shapebar { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0 } .shapebar button { min-height: 36px }
+.reglist { display: flex; flex-direction: column; gap: 6px; margin-top: 8px }
+.tbled { border-collapse: collapse } .tbled td { border: 1px solid var(--line); padding: 4px; vertical-align: top; min-width: 120px }
+.tbled .ct { display: flex; gap: 4px; margin-bottom: 4px } .tbled .ct button { min-height: 28px; padding: 2px 6px; font-size: 12px }
+.tbled input { min-height: 34px; padding: 4px 6px; font-size: 14px }
+.tbled td.k-in { background: var(--pri-t) } .tbled td.k-sel { background: var(--part-bg) } .tbled td.k-chk { background: var(--ok-bg) }
+@media (max-width: 520px) {
+  .itbl { font-size: 14px } .itbl td, .itbl th { min-width: 0; padding: 4px 5px } .itbl .tin { font-size: 16px; padding: 4px 6px; min-height: 36px } .itbl select.tin { min-width: 0; max-width: 34vw }
+  .cgroups { grid-template-columns: 1fr 1fr } .cgroup { min-height: 96px } .chip2 { font-size: 14px; padding: 7px 11px }
+  .seltext { font-size: 16px; padding: 10px }
+}
+@media (max-width: 360px) { .cgroups { grid-template-columns: 1fr } }

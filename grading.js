@@ -5,6 +5,10 @@
      tf              → true / false       short              → рядок
      match           → {idЛіворуч: idПраворуч}               order → [id, …] у порядку учня
      gaps            → {idПропуску: рядок}                   essay → рядок (оцінює вчитель)
+     cls (класифікація) → {idКартки: idГрупи | '_'}         tbl (таблиця) → {r0c1: рядок | true/false}
+     sel (виділення)    → [idФрагмента, …]                   sld (шкала)   → число або [від, до]
+     area (області)     → [idОбласті, …] або точки [[x%, y%], …] (режим «позначка»)
+     lbl (мітки)        → {idЗони: idМітки}
    Ключ (k) лежить окремо від питання й ніколи не потрапляє до учня. */
 var GR = (function () {
   'use strict';
@@ -71,6 +75,39 @@ var GR = (function () {
     return accepted.some(function (a) { return norm(a, cs) === n; });
   }
 
+  /* ---------- геометрія областей (координати у % від ширини й висоти зображення) ---------- */
+  function inShape(p, s) {
+    var x = +p[0], y = +p[1];
+    if (!s || isNaN(x) || isNaN(y)) return false;
+    if (s.sh === 'r') return x >= s.x - 1e-9 && x <= s.x + s.w + 1e-9 && y >= s.y - 1e-9 && y <= s.y + s.h + 1e-9;
+    if (s.sh === 'e') { var dx = (x - s.x) / (s.rx || 1e-9), dy = (y - s.y) / (s.ry || 1e-9); return dx * dx + dy * dy <= 1 + 1e-9 }
+    if (s.sh === 'p') {
+      var P = arr(s.pts), ins = false;
+      for (var i = 0, j = P.length - 1; i < P.length; j = i++) {
+        var xi = +P[i][0], yi = +P[i][1], xj = +P[j][0], yj = +P[j][1];
+        if (((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / ((yj - yi) || 1e-12) + xi)) ins = !ins;
+      }
+      return ins;
+    }
+    return false;
+  }
+  /* бал за одне число шкали: 1 у допуску, f2 у розширеному допуску */
+  function near(x, v, k) {
+    x = +x; v = +v; if (isNaN(x) || isNaN(v)) return 0;
+    var d = Math.abs(x - v), t = Math.abs(+k.tol || 0), t2 = Math.abs(+k.tol2 || 0);
+    if (d <= t + 1e-9) return 1;
+    if (t2 > t && d <= t2 + 1e-9) return k.f2 == null ? 0.5 : clamp01(+k.f2);
+    return 0;
+  }
+  function cellOk(ck, a, cs) {
+    if (!ck) return false;
+    if ('b' in ck) return (a === true || a === 'true') === !!ck.b;
+    if (a == null || String(a).trim() === '') return false;
+    if ('v' in ck) return String(a) === String(ck.v);
+    var acc = arr(ck.a), allNum = acc.length && acc.every(function (x) { return !isNaN(num(x)) });
+    return textOk(a, acc, cs, allNum && !isNaN(num(a)), ck.tol) || (allNum && textOk(a, acc, cs, false, 0));
+  }
+
   /* Частка правильності 0…1 для одного питання; null — відповіді немає або чекає ручної перевірки */
   function frac(q, k, v, man) {
     k = k || {};
@@ -106,6 +143,50 @@ var GR = (function () {
           else if (textOk(a, arr(gk.a), !!k.cs, false, 0)) hit++;
         });
         return hit / gids.length;
+      }
+      case 'cls': {
+        var cg = k.g || {}, cids = Object.keys(cg), cok = 0;
+        if (!cids.length) return 0;
+        cids.forEach(function (id) { if (v && v[id] != null && String(v[id]) === String(cg[id])) cok++; });
+        return cok / cids.length;
+      }
+      case 'tbl': {
+        var tc = k.c || {}, tids = Object.keys(tc), tok = 0;
+        if (!tids.length) return 0;
+        tids.forEach(function (id) { if (cellOk(tc[id], v ? v[id] : null, !!k.cs)) tok++; });
+        return tok / tids.length;
+      }
+      case 'sel': return choice({ opts: arr(q.parts).filter(function (p) { return p && p.id; }) }, k, v, true);
+      case 'sld': {
+        if (q.range) {
+          var rv = arr(v), rk = arr(k.v);
+          if (rv.length < 2 || rk.length < 2) return 0;
+          var lo = Math.min(+rv[0], +rv[1]), hi = Math.max(+rv[0], +rv[1]);
+          return (near(lo, Math.min(+rk[0], +rk[1]), k) + near(hi, Math.max(+rk[0], +rk[1]), k)) / 2;
+        }
+        return near(Array.isArray(v) ? v[0] : v, Array.isArray(k.v) ? k.v[0] : k.v, k);
+      }
+      case 'area': {
+        if (q.mode !== 'pin') return choice({ opts: arr(q.regs) }, k, v, true);
+        var R = arr(k.r), pts = arr(v).filter(function (p) { return p && arr(p).length >= 2; }).map(arr);
+        if (!R.length) return 0;
+        var used = {}, hits = 0;
+        pts.forEach(function (p) {
+          for (var i = 0; i < R.length; i++) if (!used[i] && inShape(p, R[i])) { used[i] = 1; hits++; return; }
+        });
+        var pen = k.pen == null ? 1 : +k.pen, extra = Math.max(0, pts.length - R.length);
+        return clamp01(hits / R.length - pen * extra / R.length);
+      }
+      case 'lbl': {
+        var z = k.z || {}, zids = Object.keys(z), zok = 0, L = {};
+        if (!zids.length) return 0;
+        arr(q.labels).forEach(function (l) { if (l) L[l.id] = norm(l.t, false); });
+        zids.forEach(function (id) {
+          var a = v ? v[id] : null;
+          if (a == null) return;
+          if (String(a) === String(z[id]) || (L[a] != null && L[a] === L[z[id]])) zok++;
+        });
+        return zok / zids.length;
       }
     }
     return 0;
@@ -148,6 +229,6 @@ var GR = (function () {
     return res;
   }
 
-  return { norm: norm, num: num, isEmpty: isEmpty, frac: frac, status: status, attempt: attempt, grade12: grade12 };
+  return { norm: norm, num: num, inShape: inShape, isEmpty: isEmpty, frac: frac, status: status, attempt: attempt, grade12: grade12 };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = GR;

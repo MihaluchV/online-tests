@@ -132,7 +132,7 @@
       if (!(await windowIntro(last))) return endedScreen(last);
       try {
         await T('att/' + SID + '/' + UID + '/' + N).set({ sk: SK, ln: ME.ln, fn: ME.fn, cls: ME.cls || '', guest: !!ME.guest, note: ME.note || '', n: N, seed: uid8(), st: 'run', dev: DEV.label, t0: SV(), hb: SV() });
-      } catch (e) { return fail('Не вдалося почати спробу: ' + (String(e).includes('PERMISSION') ? 'тест зараз закрито або спроби вичерпано' : AE(e)), attemptFlow) }
+      } catch (e) { console.warn('attempt create', e); return fail('Не вдалося почати спробу: ' + (String(e).includes('PERMISSION') ? 'тест зараз закрито або спроби вичерпано' : AE(e)), attemptFlow) }
       return run();
     }
     if (last) {   // уже була завершена спроба, вчитель дозволив ще одну
@@ -229,7 +229,7 @@
       }
       if (player) {                                                // підхопити відповіді, що з'явилися на сервері (перенесення)
         const mine = player.answers();
-        for (const id in (A.ans || {})) if (!(id in pendIds) && JSON.stringify(mine[id]) !== JSON.stringify(A.ans[id].v)) player.setAnswer(id, A.ans[id].v);
+        for (const id in (A.ans || {})) if (!(id in pendIds) && canon(mine[id]) !== canon(A.ans[id].v)) player.setAnswer(id, A.ans[id].v);
         player.setLocked(isLocked(), lockMsg());
       }
       if (first && !started) { if (S.state === 'run') startTest(); else lobby() }

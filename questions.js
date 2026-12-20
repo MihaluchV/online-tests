@@ -177,7 +177,8 @@ const QV = (() => {
         return r;
       }
     }
-    return { el: el('div', { class: 'banner warn' }, 'Невідомий тип питання'), set() { } };
+    if (typeof IX !== 'undefined' && IX.render[q.t]) return IX.render[q.t](q, ctx);
+    return { el: el('div', { class: 'banner warn' }, 'Невідомий тип питання. Оновіть сторінку.'), set() { } };
   }
 
   /* відповідь учня текстом (для кабінету) */
@@ -194,7 +195,8 @@ const QV = (() => {
       case 'order': return [].concat(v).map(id => (q.items.find(x => x.id === id) || {}).t || '?').join(' → ');
       case 'gaps': return (q.parts || []).filter(p => p.g).map((p, i) => (i + 1) + ') ' + (v[p.g] || '—')).join('; ');
     }
-    return JSON.stringify(v);
+    const x = typeof IX !== 'undefined' ? IX.ansText(q, v) : null;
+    return x != null ? x : JSON.stringify(v);
   }
   /* правильна відповідь текстом */
   function keyText(q, k) {
@@ -209,7 +211,8 @@ const QV = (() => {
       case 'gaps': return (q.parts || []).filter(p => p.g).map((p, i) => { const g = (k.g || {})[p.g] || {}; return (i + 1) + ') ' + (g.sel ? g.c : [].concat(g.a || []).join(' / ')) }).join('; ');
       case 'essay': return k.sample || '(оцінює вчитель)';
     }
-    return '';
+    const x = typeof IX !== 'undefined' ? IX.keyText(q, k) : null;
+    return x || '';
   }
   return { render, ansText, keyText };
 })();

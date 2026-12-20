@@ -17,6 +17,7 @@ function blankQ(t) {
   if (t === 'order') q.items = [0, 1, 2, 3].map(() => ({ id: newId('i'), t: '' }));
   if (t === 'gaps') q.src = '';
   if (t === 'essay') q.k = { sample: '', crit: '' };
+  if (EX.blank[t]) EX.blank[t](q);
   return q;
 }
 
@@ -70,6 +71,7 @@ function splitQ(q) {
     }
     case 'gaps': { const g = parseGaps(q.src); pub.parts = g.parts; k.g = g.keys; k.cs = !!(q.k && q.k.cs); break }
     case 'essay': break;
+    default: EX.split(q, pub, k);
   }
   return { pub, key: k };
 }
@@ -91,6 +93,7 @@ function problems(q) {
     case 'match': if ((q.pairs || []).filter(p => (p.l.t || '').trim() && (p.r.t || '').trim()).length < 2) P.push('потрібно щонайменше 2 пари'); if ((q.pairs || []).some(p => !!(p.l.t || '').trim() !== !!(p.r.t || '').trim())) P.push('є неповна пара'); break;
     case 'order': if ((q.items || []).filter(i => (i.t || '').trim()).length < 2) P.push('потрібно щонайменше 2 елементи'); break;
     case 'gaps': { const g = parseGaps(q.src); if (!String(q.src || '').trim()) P.push('немає тексту'); else if (!g.n) P.push('немає жодного пропуску [[…]]') } break;
+    default: EX.problems(q, P);
   }
   return P;
 }
@@ -267,7 +270,7 @@ async function editorView(tid) {
     typeSel.onchange = async () => {
       const nt = typeSel.value, choiceT = ['one', 'multi', 'img'];
       if (choiceT.includes(q.t) && choiceT.includes(nt)) { q.t = nt; if (nt === 'one' && q.k.c && q.k.c.length > 1) q.k.c = q.k.c.slice(0, 1); if (nt === 'multi' && q.k.pen == null) q.k.pen = 1 }
-      else { if (!await ask('Змінити тип?', 'Варіанти відповідей цього питання буде очищено (текст залишиться).', 'Змінити')) { typeSel.value = q.t; return } const b = blankQ(nt); b.id = q.id; b.text = q.text; b.img = q.img; b.pts = q.pts; b.expl = q.expl; Object.keys(q).forEach(k => delete q[k]); Object.assign(q, b) }
+      else { if (!await ask('Змінити тип?', 'Варіанти відповідей цього питання буде очищено (текст залишиться).', 'Змінити')) { typeSel.value = q.t; return } const b = blankQ(nt); b.id = q.id; b.text = q.text; b.img = q.img; b.pts = q.pts; b.expl = q.expl; Object.keys(q).forEach(k => delete q[k]); Object.assign(q, b); Object.keys(q).forEach(k => q[k] === undefined && delete q[k]) }
       chg(true); drawForm();
     };
     const pts = el('input', { type: 'number', min: '0.5', step: '0.5', value: q.pts == null ? 1 : q.pts, style: { width: '90px' }, oninput: () => { q.pts = Math.max(0, parseFloat(pts.value) || 0); chg() } });
@@ -291,9 +294,10 @@ async function editorView(tid) {
     if (q.t !== 'gaps') {
       const ta = el('textarea', { rows: 4, placeholder: 'Текст питання. **жирний**, *курсив*, `код`, блок коду між ```', oninput: () => { q.text = ta.value; chg() } });
       ta.value = q.text || '';
-      const imgF = imgField(q.img, tid, u => { if (u) q.img = u; else delete q.img; chg(true) }, 'Зображення до питання');
-      ta.onpaste = e => { const f = [...(e.clipboardData && e.clipboardData.files || [])].find(x => x.type.startsWith('image/')); if (f) { e.preventDefault(); imgF.putFile(f) } };
-      form.append(el('label', {}, 'Текст питання', ta), imgF);
+      const pic = q.t === 'area' || q.t === 'lbl';   // у цих типах зображення задається в самому редакторі типу
+      const imgF = pic ? null : imgField(q.img, tid, u => { if (u) q.img = u; else delete q.img; chg(true) }, 'Зображення до питання');
+      if (imgF) ta.onpaste = e => { const f = [...(e.clipboardData && e.clipboardData.files || [])].find(x => x.type.startsWith('image/')); if (f) { e.preventDefault(); imgF.putFile(f) } };
+      form.append(el('label', {}, 'Текст питання', ta), imgF || '');
     }
     // за типом
     const body = el('div', { class: 'fieldset' });
@@ -469,7 +473,7 @@ function settingsModal(D, save, launch) {
 /* ---------- «Пройти як учень»: локальний прогін без запису результатів ---------- */
 function previewModal(D) {
   const qs = {}, keys = {};
-  D.order.forEach(id => { const { pub, key } = splitQ(D.qs[id]); if (pub.img) pub.img = IMG.src(pub.img); (pub.opts || []).forEach(o => { if (o.img) o.img = IMG.src(o.img) }); qs[id] = pub; keys[id] = key });
+  D.order.forEach(id => { const { pub, key } = splitQ(D.qs[id]); if (pub.img) pub.img = IMG.src(pub.img); if (pub.pic) pub.pic = IMG.src(pub.pic); (pub.opts || []).concat(pub.cards || []).forEach(o => { if (o.img) o.img = IMG.src(o.img) }); qs[id] = pub; keys[id] = key });
   if (!D.order.length) return toast('У тесті ще немає питань');
   const frame = el('div', { class: 'pvframe' });
   const sizes = [['ПК', '100%'], ['Планшет', '820px'], ['Телефон', '375px']];

@@ -164,7 +164,9 @@ const cleanCode = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '').s
 const QTYPES = {
   one: { n: 'Один варіант', i: '◉' }, multi: { n: 'Кілька варіантів', i: '☑' }, tf: { n: 'Так / Ні', i: '⇄' },
   short: { n: 'Коротка відповідь', i: '✎' }, match: { n: 'Відповідності', i: '⇆' }, order: { n: 'Послідовність', i: '↕' },
-  gaps: { n: 'Пропуски в тексті', i: '▭' }, essay: { n: 'Розгорнута відповідь', i: '¶' }, img: { n: 'Вибір зображення', i: '🖼' }
+  gaps: { n: 'Пропуски в тексті', i: '▭' }, essay: { n: 'Розгорнута відповідь', i: '¶' }, img: { n: 'Вибір зображення', i: '🖼' },
+  cls: { n: 'Класифікація по групах', i: '🗂' }, tbl: { n: 'Заповнення таблиці', i: '▦' }, sel: { n: 'Виділення фрагментів тексту', i: '🖍' },
+  sld: { n: 'Шкала / слайдер', i: '🎚' }, area: { n: 'Область на зображенні', i: '🎯' }, lbl: { n: 'Мітки на зображенні', i: '🏷' }
 };
 const ST_LBL = { ok: 'Правильно', part: 'Частково', bad: 'Неправильно', none: 'Без відповіді', pend: 'Очікує перевірки' };
 const ST_SYM = { ok: '✓', part: '½', bad: '✗', none: '—', pend: '?' };
@@ -184,4 +186,6 @@ const fromLocalInput = s => s ? new Date(s).getTime() : 0;
 const fmtDT = ms => fmtDate(ms) + ' ' + fmtHM(ms);
 
 /* короткий текст питання для таблиць (у «пропусках» тексту немає — збираємо з частин) */
-const qTitle = q => (q.text && q.text.trim() ? q.text : (q.parts || []).map(p => p.s != null ? p.s : '___').join('')).replace(/[*`]/g, '').replace(/\s+/g, ' ').trim();
+const qTitle = q => (q.text && q.text.trim() ? q.text : (q.parts || []).map(p => p.s != null ? p.s : (p.t || '___')).join('')).replace(/[*`]/g, '').replace(/\s+/g, ' ').trim();
+/* порівняння відповідей без залежності від порядку ключів (Firebase повертає ключі відсортованими) */
+const canon = v => v && typeof v === 'object' ? (Array.isArray(v) ? '[' + v.map(canon).join(',') + ']' : '{' + Object.keys(v).sort().map(k => JSON.stringify(k) + ':' + canon(v[k])).join(',') + '}') : JSON.stringify(v);
