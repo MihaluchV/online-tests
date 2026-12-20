@@ -80,7 +80,8 @@ function statsPanel(S, K, ATT, RES, ROS, ctx) {
     if (ok != null && ok > 90) flags.push(['дуже легке', 'st-ok']);
     if (ok != null && ok < 25) flags.push(['дуже складне', 'st-bad']);
     if (c.pend) flags.push(['чекає перевірки: ' + c.pend, 'st-pend']);
-    if (D != null && D < -0.05) flags.push(['перевірте ключ', 'st-pend']);
+    if (ctx.kf && ctx.kf[id]) flags.push(['ключ змінено', 'st-part']);
+    else if (D != null && D < -0.05) flags.push(['перевірте ключ', 'st-pend']);
     return { id, i, q, c, n: had.length, ok, avgS: had.length ? sc / had.length : 0, pts: q.pts == null ? 1 : q.pts, D, flags };
   });
   const qt = el('table', { class: 'mt qa' });

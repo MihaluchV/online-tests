@@ -3,7 +3,7 @@ async function monitorView(sid) {
   let S = (await T('sessions/' + sid).once('value').catch(() => null))?.val();
   if (!S) { mainEl.append(el('div', { class: 'panel empty' }, 'Запуск не знайдено. ', el('a', { href: '#runs' }, 'До запусків'))); return }
   if (S.o !== TA.uid) { mainEl.append(el('div', { class: 'panel empty' }, 'Це не ваш запуск.')); return }
-  const K = ((await T('skeys/' + sid).once('value')).val() || {}).k || {};
+  const SKV = (await T('skeys/' + sid).once('value')).val() || {}, K = SKV.k || {}, KF = SKV.fix || {};   // ключі й історія їх виправлень
   let ATT = {}, CTL = {}, CL = {}, RES = {}, MAN = {}, ROS = {}, FBP = {}, open = null, sortBy = 'name', filt = 'all', demo = false, ready = false, pending = false, built = false;
   const subs = [];
   const on = (ref, fn) => { const h = s => { fn(s.val()); schedule() }; ref.on('value', h, e => toast(AE(e), 'err')); subs.push(() => ref.off('value', h)) };
@@ -269,7 +269,7 @@ async function monitorView(sid) {
     if (!rows.length && !missing.length) tb.append(el('tr', {}, el('td', { colspan: N + 6, class: 'empty' }, 'Поки ніхто не зайшов. Покажіть учням код ', el('b', { class: 'mono' }, S.code), ' або QR-код.')));
     if (tab === 'stats') {
       const k = JSON.stringify(RES).length + '|' + JSON.stringify(MAN).length + '|' + Object.keys(ATT).map(u => Object.keys(ATT[u] || {}).map(n => (ATT[u][n] || {}).st).join()).join();
-      if (k !== statsKey) { statsKey = k; const sc = scrollY; statsBox.textContent = ''; statsBox.append(statsPanel(S, K, ATT, RES, ROS, { sid, qStats: (id, i) => qStats(id, i, rowsData().rows), openDrawer })); scrollTo(0, sc) }
+      if (k !== statsKey) { statsKey = k; const sc = scrollY; statsBox.textContent = ''; statsBox.append(statsPanel(S, K, ATT, RES, ROS, { sid, kf: KF, qStats: (id, i) => qStats(id, i, rowsData().rows), openDrawer })); scrollTo(0, sc) }
     }
     if (open && !(drawer && drawer.contains(document.activeElement) && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName))) drawDrawer();
   }
@@ -307,7 +307,20 @@ async function monitorView(sid) {
   }
   function qStats(id, i, rows) {
     const q = S.qs[id];
-    modal('Питання ' + (i + 1) + ' · ' + QTYPES[q.t].n, el('div', {}, q.text ? mdEl(q.text, 'qtext') : el('div', { class: 'qtext' }, qTitle(q)), q.img ? el('img', { src: q.img, class: 'qimg', alt: '' }) : '', distribution(id, rows)), { cls: 'mid' });
+    const fixB = el('button', { class: 'g small', title: 'Змінити правильну відповідь у цьому запуску й перерахувати бали всіх учнів', onclick: () => { m.close(); KEYFIX.open({ sid, S, id, i, K, onSaved: keyFixed }) } }, '✎ Виправити ключ');
+    const m = modal('Питання ' + (i + 1) + ' · ' + QTYPES[q.t].n, el('div', {},
+      KF[id] ? el('div', { class: 'banner warn small' }, '✎ Ключ цього питання змінено ' + fmtDT(KF[id].at) + '. Бали перераховано.') : '',
+      q.t === 'calc' ? mdEl(q.text, 'qtext') : q.text ? mdEl(q.text, 'qtext') : el('div', { class: 'qtext' }, qTitle(q)), q.img ? el('img', { src: q.img, class: 'qimg', alt: '' }) : '',
+      el('div', { class: 'row', style: { margin: '8px 0' } }, el('span', { class: 'key grow' }, 'Правильно: ' + (QV.keyText(q, K[id] || {}) || '—')), fixB),
+      distribution(id, rows)), { cls: 'mid' });
+  }
+  /* після виправлення ключа: перерахунок у кабінеті + оновлення журналу в таблиці */
+  function keyFixed(id) {
+    KF[id] = { at: now() }; statsKey = '';
+    for (const k in lastW) delete lastW[k];
+    gradeAll(); draw();
+    const anyDone = Object.values(ATT).some(o => Object.values(o || {}).some(a => a && a.st === 'done'));
+    if (anyDone && typeof SCRIPT_URL !== 'undefined' && SCRIPT_URL && (S.mode === 'window' || S.state === 'done')) act.journal();
   }
 
   /* ---------- деталі учня ---------- */
@@ -372,7 +385,7 @@ async function monitorView(sid) {
           el('label', { class: 'small', style: { margin: 0, display: 'flex', gap: '6px', alignItems: 'center' }, title: 'Виставити бал вручну (порожньо — автоматично)' }, '✎', inp)),
         q.t === 'calc' ? mdEl(GR.calcText(q, GR.calcVals(q, a.seed)), 'qtext') : q.text ? mdEl(q.text.length > 400 ? q.text.slice(0, 400) + '…' : q.text, 'qtext') : el('div', { class: 'qtext' }, qTitle(q)),
         el('div', {}, 'Відповідь: ', el('span', { class: 'ans' }, QV.ansText(q, v))),
-        q.t !== 'essay' || (K[id] || {}).sample ? el('div', { class: 'key' }, 'Правильно: ' + QV.keyText(q, K[id], a.seed)) : '',
+        q.t !== 'essay' || (K[id] || {}).sample ? el('div', { class: 'key' }, 'Правильно: ' + QV.keyText(q, K[id], a.seed), KF[id] ? el('span', { class: 'chip st-part', style: { marginLeft: '6px' } }, 'ключ змінено') : '') : '',
         q.t === 'essay' && (K[id] || {}).crit ? el('div', { class: 'mu small' }, 'Критерії: ' + K[id].crit) : ''));
     });
     body.scrollTop = sc;
