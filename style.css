@@ -430,3 +430,10 @@ table.mt { border-collapse: separate; border-spacing: 0; width: 100%; font-size:
 .fwdnote { margin: 8px 0 }
 .qnavd { display: flex; justify-content: space-between; gap: 10px; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line) }
 .player.fwd .qgh .lgi:last-child { display: none }
+/* етап 5.3: імена учнів у розподілі відповідей */
+.nmlist { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0 10px; padding-left: 4px; align-items: center }
+.nmchip { min-height: 26px; padding: 2px 9px; font: 600 12px/1.4 var(--font); border-radius: 99px; background: var(--none-bg); color: var(--ink); border: 1px solid var(--line) }
+.nmchip:hover:not(:disabled) { background: var(--pri-t); color: var(--ink) }
+.nmchip.st-ok { background: var(--ok-bg); border-color: transparent } .nmchip.st-bad { background: var(--bad-bg); border-color: transparent } .nmchip.st-part { background: var(--part-bg); border-color: transparent }
+.nmwrap { display: inline-flex; align-items: center; gap: 2px }
+.dist.hidenames .nmlist { display: none }

@@ -210,7 +210,7 @@ async function monitorView(sid) {
         el('button', { class: 'g small', disabled: i === 0, onclick: () => act.go(i - 1) }, '← Попереднє'),
         el('button', { class: 'small', disabled: i >= N - 1, onclick: () => act.go(i + 1) }, 'Наступне →'),
         (S.reveal || {})[id] ? el('span', { class: 'chip st-ok' }, 'відповідь показано') : el('button', { class: 'g small', onclick: act.reveal }, '👁 Показати відповідь класу'));
-      distBox.style.display = ''; distBox.textContent = ''; distBox.append(el('b', {}, 'Відповіді класу на поточне питання'), distribution(id, rows));
+      distBox.style.display = ''; distBox.textContent = ''; distBox.append(el('b', {}, 'Відповіді класу на поточне питання'), distribution(id, rows, (uid, n) => openDrawer(uid, n)));
     }
     // показники
     const done = rows.filter(r => r.a.st === 'done').length, runN = rows.filter(r => r.a.st === 'run').length, wait = rows.filter(r => r.a.st === 'wait').length;
@@ -275,44 +275,60 @@ async function monitorView(sid) {
   }
 
   /* розподіл відповідей на питання */
-  function distribution(id, rows) {
-    const q = S.qs[id], k = K[id] || {}, box = el('div', { class: 'dist' });
-    const answers = rows.map(r => (r.a.ans || {})[id]).filter(Boolean).map(x => x.v);
+  let namesHidden = false;
+  function distribution(id, rows, goStu) {
+    const q = S.qs[id], k = K[id] || {}, box = el('div', { class: 'dist' + (namesHidden ? ' hidenames' : '') });
+    const had = rows.filter(r => !r.my || r.my.includes(id));
+    const got = had.filter(r => (r.a.ans || {})[id]).map(r => ({ r, v: r.a.ans[id].v, st: r.r && r.r.q[id] ? r.r.q[id].st : 'pend' }));
+    const answers = got.map(x => x.v);
+    const nm = x => el('button', { type: 'button', class: 'nmchip st-' + x.st, title: 'Відкрити картку учня', onclick: () => goStu(x.r.uid, x.r.n) }, demo ? '•••' : fullName(x.r.a));
+    const names = list => list.length ? el('div', { class: 'nmlist' }, list.map(nm)) : '';
+    const bar = (label, n, key, total, color) => el('div', { class: 'distrow' + (key ? ' key' : '') }, el('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis' } }, label),
+      el('span', { class: 'b' }, el('i', { style: Object.assign({ width: (total ? n / total * 100 : 0) + '%' }, color ? { background: color } : {}) })), el('b', { class: 'mono' }, String(n)));
+    const pick = (o, i, C) => { const who = got.filter(x => Array.isArray(x.v) ? x.v.includes(o.id) : x.v === o.id); box.append(bar((C.includes(o.id) ? '✓ ' : '') + (o.t || '🖼 ' + (i + 1)), who.length, C.includes(o.id), answers.length), names(who)) };
     if (['one', 'multi', 'img', 'tf'].includes(q.t)) {
       const opts = q.t === 'tf' ? [{ id: true, t: q.lbl === 'tf' ? 'Правда' : 'Так' }, { id: false, t: q.lbl === 'tf' ? 'Хибність' : 'Ні' }] : q.opts;
       const C = q.t === 'tf' ? [!!k.v] : [].concat(k.c || []);
-      opts.forEach((o, i) => {
-        const n = answers.filter(v => Array.isArray(v) ? v.includes(o.id) : v === o.id).length;
-        box.append(el('div', { class: 'distrow' + (C.includes(o.id) ? ' key' : '') }, el('span', {}, (C.includes(o.id) ? '✓ ' : '') + (o.t || '🖼 ' + (i + 1))), el('span', { class: 'b' }, el('i', { style: { width: (answers.length ? n / answers.length * 100 : 0) + '%' } })), el('b', { class: 'mono' }, String(n))));
-      });
+      opts.forEach((o, i) => pick(o, i, C));
     } else if (IX.choices(q, k)) {
       const { opts, C } = IX.choices(q, k);
-      opts.forEach(o => {
-        const n = answers.filter(v => [].concat(v || []).includes(o.id)).length;
-        box.append(el('div', { class: 'distrow' + (C.includes(o.id) ? ' key' : '') }, el('span', {}, (C.includes(o.id) ? '✓ ' : '') + o.t), el('span', { class: 'b' }, el('i', { style: { width: (answers.length ? n / answers.length * 100 : 0) + '%' } })), el('b', { class: 'mono' }, String(n))));
-      });
+      opts.forEach((o, i) => pick(o, i, C));
     } else if (q.t === 'area' && q.mode === 'pin') {
       box.append(IX.heat(q, k, answers));
+      [['ok', '✓ Правильне місце'], ['part', '½ Частково'], ['bad', '✗ Не туди']].forEach(([st, t]) => { const w = got.filter(x => x.st === st); if (w.length) box.append(el('div', { class: 'mu small', style: { marginTop: '8px' } }, t + ': ' + w.length), names(w)) });
     } else if (IX.items(q, k, {})) {
-      const base = IX.items(q, k, {}), okN = base.map(() => 0);
-      answers.forEach(v => IX.items(q, k, v).forEach((x, i) => { if (x.ok) okN[i]++ }));
-      box.append(el('div', { class: 'mu small', style: { marginBottom: '4px' } }, 'Скільки учнів виконали кожен елемент правильно:'));
-      base.forEach((x, i) => box.append(el('div', { class: 'distrow' }, el('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis' } }, x.n), el('span', { class: 'b' }, el('i', { style: { width: (answers.length ? okN[i] / answers.length * 100 : 0) + '%', background: 'var(--ok)' } })), el('b', { class: 'mono' }, okN[i] + '/' + answers.length))));
+      const base = IX.items(q, k, {});
+      box.append(el('div', { class: 'mu small', style: { marginBottom: '4px' } }, 'Скільки учнів виконали кожен елемент правильно (під смугою — хто помилився):'));
+      base.forEach((x, i) => {
+        const bad = got.filter(g => !IX.items(q, k, g.v)[i].ok);
+        box.append(bar(x.n, got.length - bad.length, false, got.length, 'var(--ok)'), bad.length ? el('div', { class: 'nmlist' }, el('span', { class: 'mu small' }, '✗ '), bad.map(nm)) : '');
+      });
+    } else if (q.t === 'calc' || q.t === 'essay') {
+      [['ok', '✓ Правильно'], ['part', '½ Частково'], ['bad', '✗ Неправильно'], ['pend', '… Чекає перевірки']].forEach(([st, t]) => {
+        const w = got.filter(x => x.st === st); if (!w.length) return;
+        box.append(bar(t, w.length, st === 'ok', got.length), el('div', { class: 'nmlist' }, w.map(x => el('span', { class: 'nmwrap' }, nm(x), q.t === 'calc' ? el('span', { class: 'mono small mu' }, ' ' + QV.ansText(q, x.v)) : ''))));
+      });
     } else {
-      const cnt = {}; answers.forEach(v => { const t = QV.ansText(q, v); cnt[t] = (cnt[t] || 0) + 1 });
-      Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a]).slice(0, 12).forEach(t => box.append(el('div', { class: 'distrow' }, el('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis' } }, t), el('span', { class: 'b' }, el('i', { style: { width: cnt[t] / answers.length * 100 + '%' } })), el('b', { class: 'mono' }, String(cnt[t])))));
+      const grp = {}; got.forEach(x => { const t = QV.ansText(q, x.v); (grp[t] = grp[t] || []).push(x) });
+      const keys = Object.keys(grp).sort((a, b) => grp[b].length - grp[a].length);
+      keys.slice(0, 15).forEach(t => box.append(bar((grp[t][0].st === 'ok' ? '✓ ' : '') + t, grp[t].length, grp[t][0].st === 'ok', got.length), names(grp[t])));
+      if (keys.length > 15) box.append(el('div', { class: 'mu small' }, 'Ще ' + (keys.length - 15) + ' різних відповідей — дивіться в картках учнів.'));
     }
-    box.append(el('div', { class: 'mu small' }, 'Відповіли: ' + answers.length + ' · правильна: ' + QV.keyText(q, k)));
+    const none = had.filter(r => !(r.a.ans || {})[id]).map(r => ({ r, st: 'none' }));
+    if (none.length) box.append(el('div', { class: 'mu small', style: { marginTop: '10px' } }, '— Не відповіли: ' + none.length), names(none));
+    box.append(el('div', { class: 'mu small', style: { marginTop: '8px' } }, 'Відповіли: ' + answers.length + (had.length < rows.length ? ' · питання дісталося ' + had.length + ' з ' + rows.length : '')));
     return box;
   }
   function qStats(id, i, rows) {
     const q = S.qs[id];
     const fixB = el('button', { class: 'g small', title: 'Змінити правильну відповідь у цьому запуску й перерахувати бали всіх учнів', onclick: () => { m.close(); KEYFIX.open({ sid, S, id, i, K, onSaved: keyFixed }) } }, '✎ Виправити ключ');
+    const dist = distribution(id, rows, (uid, n) => { m.close(); setTimeout(() => openDrawer(uid, n), 0) });
+    const hideB = el('button', { class: 'g small', title: 'Сховати імена учнів, щоб показати вікно класу на проекторі', onclick: () => { namesHidden = !namesHidden; dist.classList.toggle('hidenames', namesHidden); hideB.textContent = namesHidden ? '👁 Показати імена' : '👁 Сховати імена' } }, namesHidden ? '👁 Показати імена' : '👁 Сховати імена');
     const m = modal('Питання ' + (i + 1) + ' · ' + QTYPES[q.t].n, el('div', {},
       KF[id] ? el('div', { class: 'banner warn small' }, '✎ Ключ цього питання змінено ' + fmtDT(KF[id].at) + '. Бали перераховано.') : '',
       q.t === 'calc' ? mdEl(q.text, 'qtext') : q.text ? mdEl(q.text, 'qtext') : el('div', { class: 'qtext' }, qTitle(q)), q.img ? el('img', { src: q.img, class: 'qimg', alt: '' }) : '',
-      el('div', { class: 'row', style: { margin: '8px 0' } }, el('span', { class: 'key grow' }, 'Правильно: ' + (QV.keyText(q, K[id] || {}) || '—')), fixB),
-      distribution(id, rows)), { cls: 'mid' });
+      el('div', { class: 'row', style: { margin: '8px 0' } }, el('span', { class: 'key grow' }, 'Правильно: ' + (QV.keyText(q, K[id] || {}) || '—')), hideB, fixB),
+      dist), { cls: 'mid' });
   }
   /* після виправлення ключа: перерахунок у кабінеті + оновлення журналу в таблиці */
   function keyFixed(id) {
