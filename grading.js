@@ -129,10 +129,11 @@ var GR = (function () {
     pow: function (x, y) { return Math.pow(x, y) }
   };
   var CONST = { pi: Math.PI, e: Math.E };
+  var LP = String.fromCharCode(40), RP = String.fromCharCode(41);   // ( і ) без дужок у лапках — щоб редактори коду не збивалися
   function parseExpr(src) {
     var s = String(src || '').replace(/×/g, '*').replace(/÷/g, '/').replace(/[−–]/g, '-').replace(/\*\*/g, '^'), p = 0;
     function ws() { while (p < s.length && /\s/.test(s[p])) p++ }
-    function err(m) { throw new Error(m + (p < s.length ? ' (позиція ' + (p + 1) + ')' : '')) }
+    function err(m) { throw new Error(m + (p < s.length ? ', позиція ' + (p + 1) : '')) }
     function peek(t) { ws(); return s.substr(p, t.length) === t }
     function eat(t) { if (peek(t)) { p += t.length; return true } return false }
     function add() { var n = mul(); for (;;) { if (eat('+')) n = ['+', n, mul()]; else if (peek('-')) { p++; n = ['-', n, mul()] } else return n } }
@@ -151,14 +152,14 @@ var GR = (function () {
       m = /^[A-Za-z_\u0400-\u04FF][A-Za-z0-9_\u0400-\u04FF]*/.exec(s.slice(p));
       if (m) {
         p += m[0].length; var id = m[0];
-        if (eat('(')) {
+        if (eat(LP)) {
           if (!FN[id.toLowerCase()]) err('невідома функція «' + id + '»');
-          var args = []; if (!eat(')')) { do { args.push(add()) } while (eat(',') || eat(';')); if (!eat(')')) err('бракує «)»') }
+          var args = []; if (!eat(RP)) { do { args.push(add()) } while (eat(',') || eat(';')); if (!eat(RP)) err('бракує закривальної дужки') }
           return ['f', id.toLowerCase(), args];
         }
         return ['v', id];
       }
-      if (eat('(')) { var n = add(); if (!eat(')')) err('бракує «)»'); return n }
+      if (eat(LP)) { var n = add(); if (!eat(RP)) err('бракує закривальної дужки'); return n }
       err(p >= s.length ? 'формула обривається' : 'незрозумілий символ «' + s[p] + '»');
     }
     var tree = add(); ws(); if (p < s.length) err('зайвий символ «' + s[p] + '»');
