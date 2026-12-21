@@ -54,7 +54,8 @@ async function launchDialog(tid, from) {     // from — сесія, з якої
   const sumUpd = () => { sumEl.textContent = (S.pace === 'teacher' ? 'Темп за вчителем' : 'Вільний темп') + ' · ' + (S.limit ? Math.round(S.limit / 60) + ' хв' : 'без ліміту часу') + ' · виходи: ' + ({ off: 'не фіксуються', log: 'фіксуються', warn: 'попередження', lock: 'блокування після ' + S.fxN, submit: 'автоздача після ' + S.fxN })[S.fx] + ' · учень бачить: ' + ({ none: 'нічого', score: 'бал і оцінку', marks: '+ правильні/ні', keys: '+ відповіді' })[S.show] + (S.show !== 'none' ? (S.when === 'pub' ? ' (після публікації)' : ' (одразу)') : '') };
   sumUpd();
   const pinCb = el('input', { type: 'checkbox' }), pinInfo = el('span', { class: 'mu small' });
-  const pinUpd = async () => { pinInfo.textContent = ''; if (!pinCb.checked || !csel.value) return; const c = await PINS.count(csel.value); pinInfo.textContent = c.have < c.total ? '⚠ PIN мають ' + c.have + ' з ' + c.total + ' учнів класу. Решта не зможе ввійти — створіть PIN у розділі «PIN учнів».' : '✓ PIN мають усі учні класу (' + c.total + ').'; pinInfo.className = c.have < c.total ? 'banner warn small' : 'mu small' };
+  let pinTok = 0;
+  const pinUpd = async () => { const my = ++pinTok; pinInfo.textContent = ''; pinInfo.className = 'mu small'; pinInfo.hidden = true; if (!pinCb.checked || !csel.value) return; const c = await PINS.count(csel.value); if (my !== pinTok || !pinCb.checked) return; pinInfo.hidden = false; pinInfo.textContent = c.have < c.total ? '⚠ PIN мають ' + c.have + ' з ' + c.total + ' учнів класу. Решта не зможе ввійти — створіть PIN у розділі «PIN учнів».' : '✓ PIN мають усі учні класу (' + c.total + ').'; pinInfo.className = c.have < c.total ? 'banner warn small' : 'mu small' };
   pinCb.onchange = pinUpd; csel.addEventListener('change', pinUpd);
   const err = el('div', { class: 'err' });
   const go = el('button', {}, '▶ Створити запуск');
