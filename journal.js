@@ -33,11 +33,17 @@ async function journalView() {
       st.forEach(x => { if (!people[x.sk]) people[x.sk] = { ln: x.a.ln, fn: x.a.fn, guest: true }; cell[d.sid + '|' + x.sk] = x });
     });
     const keys = Object.keys(people).sort((a, b) => byName(people[a], people[b]));
-    const t = el('table', { class: 'mt' });
-    t.append(el('thead', {}, el('tr', {}, el('th', { class: 'sticky' }, 'Учень'),
-      ok.map(d => el('th', { title: d.S.title + (d.S.topic ? ' · ' + d.S.topic : ''), style: { cursor: 'pointer', whiteSpace: 'normal', minWidth: '90px', maxWidth: '140px' }, onclick: () => location.hash = '#run/' + d.sid },
-        el('div', { style: { fontFamily: 'var(--font)', textTransform: 'none', fontSize: '12px', color: 'var(--ink)' } }, d.S.title), el('div', {}, d.S.created ? fmtDate(d.S.created) : ''), el('div', {}, d.S.state === 'done' || (d.S.closesAt && now() > d.S.closesAt) ? '' : d.S.mode === 'window' ? '● відкрито' : '● триває'))),
-      el('th', {}, 'Середня'))));
+    // багато запусків → вузькі колонки з вертикальними підписами; «Середня» закріплена праворуч
+    const vert = ok.length > 6;
+    const t = el('table', { class: 'mt jr' + (vert ? ' jv' : '') });
+    const live = d => d.S.state === 'done' || (d.S.closesAt && now() > d.S.closesAt) ? '' : d.S.mode === 'window' ? '● відкрито' : '● триває';
+    t.append(el('thead', {}, el('tr', {}, el('th', { class: 'sticky' }, 'Учень', vert ? el('div', { class: 'mu small jhint' }, ok.length + ' запусків · ← старіші гортайте ліворуч') : ''),
+      ok.map(d => {
+        const full = d.S.title + (d.S.topic ? ' · ' + d.S.topic : '') + (d.S.created ? '\n' + fmtDate(d.S.created) : '') + (live(d) ? '\n' + live(d) : '') + '\nКлік — моніторинг і статистика';
+        return el('th', { class: 'jh', title: full, tabindex: '0', onclick: () => location.hash = '#run/' + d.sid, onkeydown: e => { if (e.key === 'Enter') location.hash = '#run/' + d.sid } },
+          el('div', { class: 'jt' }, el('b', {}, d.S.title), el('span', {}, d.S.created ? fmtDate(d.S.created) : '', live(d) ? el('span', { class: 'jl' }, (d.S.created ? ' ' : '') + live(d)) : '')));
+      }),
+      el('th', { class: 'javg' }, 'Середня'))));
     const tb = el('tbody'); const rows = [['Прізвище', "Ім'я"].concat(ok.map(d => d.S.title + ' (' + (d.S.created ? fmtDate(d.S.created) : '') + ')'), ['Середня'])];
     keys.forEach(k => {
       const p = people[k], tr = el('tr', { style: { cursor: 'default' } }, el('td', { class: 'sticky sname' }, el('b', {}, fullName(p)), p.guest ? el('span', { class: 'tag' }, 'гість') : ''));
@@ -49,13 +55,16 @@ async function journalView() {
         row.push(x ? x.r.gr + (x.r.pend ? '*' : '') : '');
       });
       const avg = gs.length ? gs.reduce((s, g) => s + g, 0) / gs.length : null;
-      tr.append(el('td', { class: 'mono', style: { fontWeight: 800 } }, avg == null ? '—' : fmtNum(Math.round(avg * 10) / 10)));
+      tr.append(el('td', { class: 'mono javg', style: { fontWeight: 800 } }, avg == null ? '—' : fmtNum(Math.round(avg * 10) / 10)));
       row.push(avg == null ? '' : csvNum(Math.round(avg * 10) / 10));
       tb.append(tr); rows.push(row);
     });
     t.append(tb); lastRows = rows;
-    box.append(el('div', { class: 'mtable-w', style: { maxHeight: 'calc(100vh - 220px)' } }, t),
+    const wrap = el('div', { class: 'mtable-w', style: { maxHeight: 'calc(100vh - 220px)' } }, t);
+    box.append(wrap,
       el('p', { class: 'mu small' }, '* — оцінка попередня: є розгорнуті відповіді, які ще не перевірено.'));
+    // одразу показати найсвіжіші запуски (праворуч)
+    if (vert) requestAnimationFrame(() => { const over = wrap.scrollWidth > wrap.clientWidth + 2; const h = t.querySelector('.jhint'); if (h) h.hidden = !over; if (over) wrap.scrollLeft = wrap.scrollWidth });
   }
   draw();
 }

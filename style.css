@@ -558,3 +558,23 @@ button.big { font-size: 20px; padding: 14px 26px }
 .preset { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 10px 12px; font-weight: 400 }
 .preset.on, .preset.on:hover { border-color: var(--pri) !important; background: var(--pri-t) !important; color: var(--ink) !important; box-shadow: 0 0 0 1px var(--pri) inset }
 @media (max-width: 640px) { .presets { grid-template-columns: 1fr } }
+
+/* журнал: багато запусків — вертикальні підписи, «Середня» закріплена праворуч */
+.mt.jr th.jh { cursor: pointer; white-space: normal; min-width: 90px; max-width: 140px; vertical-align: bottom }
+.mt.jr th.jh:hover, .mt.jr th.jh:focus-visible { background: var(--pri-t); outline: none }
+.mt.jr .jt { display: flex; flex-direction: column; gap: 2px }
+.mt.jr .jt b { font: 700 12px var(--font); color: var(--ink); text-transform: none }
+.mt.jr .jl { color: var(--pri) }
+.mt.jr .javg { position: sticky; right: 0; z-index: 1; box-shadow: -1px 0 0 var(--line); background: var(--none-bg) }
+.mt.jr thead th.javg { z-index: 3 }
+.mt.jr tbody td.javg { background: var(--card) }
+.mt.jr tbody tr:hover td.javg { background: var(--pri-t) }
+.mt.jv th.jh { min-width: 0; width: 46px; max-width: 46px; padding: 8px 4px; height: 178px }
+.mt.jv .jt { writing-mode: vertical-rl; transform: rotate(180deg); flex-direction: column; gap: 2px; align-items: stretch; height: 170px; margin: 0 auto; text-align: left; justify-content: flex-start }
+.mt.jv .jt > * { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-height: 170px }
+.mt.jv .jt b { line-height: 1.2 }
+.mt.jv .jt span { font-size: 10px; line-height: 1.2 }
+.mt.jv tbody td:not(.sticky):not(.javg) { padding: 6px 2px }
+.mt .jhint { font: 400 11px var(--font); text-transform: none; margin-top: 4px }
+.mt.jr tbody tr:hover td.sticky, .mt.jr tbody tr:hover td.javg { background: linear-gradient(var(--pri-t), var(--pri-t)), var(--card) }
+@media (max-width: 600px) { .mt.jr th.sticky, .mt.jr td.sticky { min-width: 118px; max-width: 140px; white-space: normal } }
