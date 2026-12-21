@@ -174,11 +174,11 @@ const ST_LBL = { ok: 'Правильно', part: 'Частково', bad: 'Не�
 const ST_SYM = { ok: '✓', part: '½', bad: '✗', none: '—', pend: '?' };
 
 /* ---------- виклик Apps Script (оцінювання «Вікна часу», журнал у таблиці) ---------- */
-async function callScript(op, data, withToken) {
+async function callScript(op, data, withToken, keepalive) {
   if (!SCRIPT_URL) throw new Error('У config.js не вказано адресу Apps Script (SCRIPT_URL)');
   const body = Object.assign({ op }, data || {});
   if (withToken) body.idToken = await AU.currentUser.getIdToken();
-  const r = await fetch(SCRIPT_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) });
+  const r = await fetch(SCRIPT_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body), keepalive: !!keepalive });
   if (!r.ok) throw new Error('Apps Script: код ' + r.status);
   return r.json();
 }

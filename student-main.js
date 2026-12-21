@@ -479,8 +479,9 @@
       try { if (document.fullscreenElement) document.exitFullscreen() } catch (e) { }
       offAll();
       if (S.mode === 'window') {
-        shell(el('div', { class: 'card center' }, el('div', { class: 'pulse', style: { margin: '10px auto' } }), el('p', {}, 'Відповіді надіслано. Перевіряю…')));
-        await Promise.race([callScript('testGrade', { sid: SID, uid: UID, n: N }).catch(e => console.warn(e)), new Promise(r => setTimeout(r, 20000))]);
+        // оцінку Apps Script записує в fb одразу після підрахунку; Telegram і журнал він робить уже без нас.
+        // keepalive — запит доходить, навіть якщо учень одразу закриє сторінку (і є страховка: щогодинна перевірка)
+        callScript('testGrade', { sid: SID, uid: UID, n: N }, false, true).catch(e => console.warn(e));
       }
       endedScreen(N);
     }

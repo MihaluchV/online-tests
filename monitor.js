@@ -189,7 +189,14 @@ async function monitorView(sid) {
   };
 
   /* ---------- малювання ---------- */
-  function schedule() { if (!built || pending) return; pending = true; requestAnimationFrame(() => { pending = false; autoMerge(); gradeAll(); notify(); draw() }) }
+  function schedule() {
+    if (!built || pending) return; pending = true;
+    // у фоновій вкладці requestAnimationFrame не спрацьовує — тоді таймер, щоб учні не чекали на оцінку
+    // (і страховка, якщо вкладку сховали вже після запиту кадру)
+    const run = () => { if (!pending) return; pending = false; autoMerge(); gradeAll(); notify(); draw() };
+    if (!document.hidden) requestAnimationFrame(run);
+    setTimeout(run, document.hidden ? 200 : 1000);
+  }
   function rowsData() {
     const rows = [], seenSk = new Set();
     for (const uid in ATT) {
