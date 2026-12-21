@@ -142,7 +142,7 @@ async function testsView() {
     for (const id in v) all[id] = { title: v[id].title, topic: v[id].topic, folder: v[id].folder, upd: v[id].upd, order: v[id].order, arch: v[id].arch, fix: !!v[id].fix, per: !!v[id].per };
     const fol = [...new Set(Object.values(all).map(t => t.folder).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'uk'));
     const cur = fsel.value; fsel.textContent = '';
-    fsel.append(el('option', { value: '' }, 'Усі папки'), fol.map(f => el('option', { value: f }, f)), el('option', { value: '__arch' }, '🗄 Архів'));
+    fsel.append(el('option', { value: '' }, 'Усі папки'), ...fol.map(f => el('option', { value: f }, f)), fol.length ? '' : el('option', { value: '', disabled: true }, '(папок ще немає: задайте «Папка» в тесті)'), el('option', { value: '__arch' }, '🗄 Архів'));
     fsel.value = cur && [...fsel.options].some(o => o.value === cur) ? cur : '';
     draw();
   };

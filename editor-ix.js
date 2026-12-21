@@ -241,7 +241,7 @@ Object.assign(typeEditor, {
     };
     const syncSel = () => sels.forEach(([s, c]) => {
       s.textContent = '';
-      s.append(el('option', { value: '' }, '— група —'), q.groups.map((g, i) => el('option', { value: g.id }, String.fromCharCode(65 + i) + ': ' + (g.t || '…'))), q.none ? el('option', { value: '_' }, '∅ Не належить') : '');
+      s.append(el('option', { value: '' }, '— група —'), ...q.groups.map((g, i) => el('option', { value: g.id }, String.fromCharCode(65 + i) + ': ' + (g.t || '…'))), q.none ? el('option', { value: '_' }, '∅ Не належить') : '');
       s.value = c.g || '';
     });
     const bulk = async () => {

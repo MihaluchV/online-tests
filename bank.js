@@ -61,7 +61,7 @@ const BANK = (() => {
   /* ---------- фільтри (спільні для сторінки й вікон) ---------- */
   function filters(f, onchg, opts) {
     opts = opts || {};
-    const s = (k, label, vals) => { const x = el('select', { 'aria-label': label, style: { width: 'auto', maxWidth: '200px' } }, el('option', { value: '' }, label + ': усі'), vals.map(([v, t]) => el('option', { value: v }, t))); x.value = f[k] || ''; x.onchange = () => { f[k] = x.value; onchg() }; return x };
+    const s = (k, label, vals) => { const x = el('select', { 'aria-label': label, style: { width: 'auto', maxWidth: '200px' } }, el('option', { value: '' }, label + ': усі'), vals.map(([v, t]) => el('option', { value: v }, t))); x.value = f[k] || ''; if (!vals.length && !f[k]) { x.disabled = true; x.title = list().length ? 'У питань банку ще немає такого тегу. Задайте його кнопкою «🏷».' : 'Банк порожній: список з’явиться, коли в ньому будуть питання.' } x.onchange = () => { f[k] = x.value; onchg() }; return x };
     const q = el('input', { type: 'search', placeholder: 'Пошук у тексті…', value: f.text || '', style: { width: '200px' } }); q.oninput = () => { f.text = q.value; onchg() };
     const types = [...new Set(list().map(x => x.q.t))].filter(t => QTYPES[t]).map(t => [t, QTYPES[t].i + ' ' + QTYPES[t].n]);
     return el('div', { class: 'row bkf' }, opts.noText ? '' : q, s('cls', 'Клас', tagVals('cls').map(v => [v, v])), s('topic', 'Тема', tagVals('topic').map(v => [v, v])),
