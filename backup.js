@@ -125,7 +125,7 @@ const BK = (() => {
         for (const sid of rIds) {
           go.textContent = 'Запуски: ' + (done + fail + 1) + ' з ' + rIds.length + '…';
           const pack = { format: 'online-tests-session', v: 1, sid, my: my[sid] };
-          ['sessions', 'skeys', 'att', 'ctl', 'claims', 'res', 'fb', 'fbl', 'man', 'win', 'alias', 'pinp', 'hints', 'hreq'].forEach(p => { pack[p] = (D[p] || {})[sid] || null });
+          ['sessions', 'skeys', 'att', 'ctl', 'claims', 'res', 'fb', 'fbl', 'man', 'win', 'alias', 'pinp', 'hints', 'hreq', 'qzr'].forEach(p => { pack[p] = (D[p] || {})[sid] || null });
           try { await call('testRestore', { pack }); done++ } catch (e) { fail++; console.warn(sid, e) }
         }
       }

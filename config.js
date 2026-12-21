@@ -14,4 +14,4 @@ const IMG_REPO = { repo: "online-tests", branch: "main", dir: "img" };
 const SCRIPT_URL = "https://script.google.com/macros/s/AKfycby5JuoBDhkyMaeFKb3bjrhbHsIZIhM4f741IKFEZzoxtfYlNnycEXdbmtxjUtl1QQYyRw/exec";
 /* Адреса Клас-коду — для посилання «Списки класів» */
 const KLASKOD_URL = "https://mihaluchv.github.io/online-education/#teacher";
-const APP_VER = "5.7.0";
+const APP_VER = "5.14.0";

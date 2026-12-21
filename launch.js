@@ -204,7 +204,7 @@ async function relaunch(sid) {
   if (!R.tid || !(await tdef(R.tid).once('value')).exists()) return toast('Тест цього запуску вже видалено — запустити ще раз не вийде', 'err');
   launchDialog(R.tid, R);
 }
-const SESS_PARTS = ['sessions', 'skeys', 'att', 'ctl', 'claims', 'res', 'fb', 'fbl', 'man', 'win', 'alias', 'pinp', 'hints', 'hreq'];
+const SESS_PARTS = ['sessions', 'skeys', 'att', 'ctl', 'claims', 'res', 'fb', 'fbl', 'man', 'win', 'alias', 'pinp', 'hints', 'hreq', 'qzr'];
 async function archiveSession(sid) {
   const out = { format: 'online-tests-session', v: 1, exported: Date.now(), sid };
   for (const p of SESS_PARTS) out[p] = (await T(p + '/' + sid).once('value').catch(() => null))?.val() || null;
