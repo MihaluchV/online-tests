@@ -144,6 +144,9 @@ async function monitorView(sid) {
 
   /* ---------- дії ---------- */
   const setMy = st => T('my/' + TA.uid + '/' + sid + '/state').set(st).catch(() => { });
+  let closing = false;
+  // вузол tests/win є лише у «Вікна часу»; для тренування запис у нього база відхилила б разом з усім оновленням
+  const closeUpd = t => { const u = { ['tests/sessions/' + sid + '/closesAt']: t, ['tests/my/' + TA.uid + '/' + sid + '/closesAt']: t }; if (S.mode === 'window') u['tests/win/' + sid + '/c'] = t; return u };
   const act = {
     start: async () => { const lim = (S.set || {}).limit || 0; await T('sessions/' + sid).update({ state: 'run', startAt: SV(), endAt: lim ? now() + lim * 1000 : 0 }); setMy('run') },
     pause: async () => { await T('sessions/' + sid).update({ state: 'pause', pausedAt: now() }); setMy('pause') },
@@ -174,14 +177,31 @@ async function monitorView(sid) {
       try { const r = await callScript('testJournal', { sid }, true); t.remove(); toast(r.ok ? '✓ Журнал у таблиці оновлено (спроб: ' + r.rows + ')' : '⚠ ' + r.error, r.ok ? 'ok' : 'err', 6000) }
       catch (e) { t.remove(); toast('⚠ Не вдалося звернутися до Apps Script: ' + e.message, 'err', 8000) }
     },
+    /* закрити «Вікно часу» чи тренування: учні на сторінці здають самі (до 8 с), решту спроб здає кабінет, і стан одразу «завершено».
+       Вузол win лишаємо: Apps Script за кілька хвилин дооцінить і допише журнал, а потім прибере його сам */
     closeNow: async () => {
-      if (!(await ask('Закрити тест зараз?', 'Нові спроби почати буде не можна. Учні, які зараз проходять, здадуть те, що встигли (за хвилину-дві).', 'Закрити', true))) return;
-      const t = now(); await db.ref().update({ ['tests/sessions/' + sid + '/closesAt']: t, ['tests/win/' + sid + '/c']: t, ['tests/my/' + TA.uid + '/' + sid + '/closesAt']: t });
+      if (closing) return;
+      if (!(await ask('Закрити тест зараз?', 'Нові спроби почати буде не можна. Учні, які зараз проходять, здадуть те, що встигли. Відкрити цей запуск знову не вийде.', 'Закрити', true))) return;
+      if (closing || S.state === 'done') return;
+      closing = true; draw();
+      try {
+        const t = S.closesAt ? Math.min(S.closesAt, now()) : now();
+        await db.ref().update(closeUpd(t));
+        const open = () => { const o = []; for (const uid in ATT) for (const n in ATT[uid]) { const a = ATT[uid][n]; if (a && a.st !== 'done' && !a.mv) o.push(uid + '/' + n) } return o };
+        const till = Date.now() + 8000;
+        const online = () => open().some(k => { const [uid, n] = k.split('/'); return isOnline(ATT[uid][n]) });   // хто пішов зі сторінки, на того не чекаємо
+        while (online() && Date.now() < till) await new Promise(r => setTimeout(r, 300));
+        const left = open(), u = { ['tests/sessions/' + sid + '/state']: 'done', ['tests/sessions/' + sid + '/endedAt']: SV(), ['tests/my/' + TA.uid + '/' + sid + '/state']: 'done', ['tests/my/' + TA.uid + '/' + sid + '/endedAt']: SV() };
+        left.forEach(k => { const b = 'tests/att/' + sid + '/' + k + '/'; u[b + 'st'] = 'done'; u[b + 'why'] = 'teacher'; u[b + 'sub'] = SV(); u[b + 'fo'] = null });
+        await db.ref().update(u);
+        toast('⏹ ' + (S.mode === 'train' ? 'Тренування' : 'Тест') + ' закрито' + (left.length ? '. Здано автоматично: ' + left.length : ''), 'ok');
+      } catch (e) { toast('⚠ Не вдалося закрити: ' + AE(e), 'err', 8000) }
+      closing = false; draw();
     },
     editClose: () => {
       const inp = el('input', { type: 'datetime-local', value: toLocalInput(S.closesAt || Date.now() + 864e5) });
       let m = null;
-      m = modal('Кінець вікна часу', el('label', {}, 'Закрити тест', inp), { foot: [el('button', { class: 'g', onclick: () => m.close() }, 'Скасувати'), el('button', { onclick: async () => { const v = fromLocalInput(inp.value); if (!v || v <= now()) { toast('Оберіть час у майбутньому', 'err'); return } await db.ref().update({ ['tests/sessions/' + sid + '/closesAt']: v, ['tests/win/' + sid + '/c']: v, ['tests/my/' + TA.uid + '/' + sid + '/closesAt']: v }); m.close(); toast('Новий кінець: ' + fmtDT(v), 'ok') } }, 'Зберегти')] });
+      m = modal('Кінець вікна часу', el('label', {}, 'Закрити тест', inp), { foot: [el('button', { class: 'g', onclick: () => m.close() }, 'Скасувати'), el('button', { onclick: async () => { const v = fromLocalInput(inp.value); if (!v || v <= now()) { toast('Оберіть час у майбутньому', 'err'); return } try { await db.ref().update(closeUpd(v)); m.close(); toast('Новий кінець: ' + fmtDT(v), 'ok') } catch (e) { toast('⚠ ' + AE(e), 'err') } } }, 'Зберегти')] });
     },
     publish: async () => { await T('sessions/' + sid + '/pub').set(true); toast('Результати опубліковано: учні бачать їх на своїй сторінці', 'ok') },
     go: k => { const i = Math.max(0, Math.min(S.order.length - 1, k)); T('sessions/' + sid + '/cq').set(i) },
@@ -212,13 +232,14 @@ async function monitorView(sid) {
     const set = S.set || {}, { rows, missing } = rowsData(), N = S.order.length;
     // стан і кнопки
     const W = winLike(S), TRN = S.mode === 'train', wOpen = W && S.state !== 'done' && (!S.opensAt || now() >= S.opensAt) && (!S.closesAt || now() < S.closesAt);
-    const SN = W ? (S.state === 'done' || (S.closesAt && now() >= S.closesAt) ? [TRN ? '⏹ Тренування закрито' : '⏹ Вікно закрито', ''] : wOpen ? [TRN ? '🎯 Тренування відкрите' : '🟢 Вікно відкрите', 'st-ok'] : ['🕒 Ще не відкрито', 'st-part'])
+    const SN = W && closing ? ['⏳ Закривається', 'st-part'] : W ? (S.state === 'done' || (S.closesAt && now() >= S.closesAt) ? [TRN ? '⏹ Тренування закрито' : '⏹ Вікно закрито', ''] : wOpen ? [TRN ? '🎯 Тренування відкрите' : '🟢 Вікно відкрите', 'st-ok'] : ['🕒 Ще не відкрито', 'st-part'])
       : { lobby: ['🟡 Лобі: учні заходять', ''], run: ['🟢 Тест триває', 'st-ok'], pause: ['⏸ Пауза', 'st-part'], done: ['⏹ Завершено', ''] }[S.state] || [S.state, ''];
     stateChip.textContent = SN[0]; stateChip.className = 'chip ' + SN[1];
     ctlBox.textContent = '';
     if (W) {
       ctlBox.append(el('span', { class: 'mu' }, '📅 ' + (S.opensAt ? fmtDT(S.opensAt) : '—') + ' → ' + (S.closesAt ? fmtDT(S.closesAt) : 'без кінцевої дати')));
-      if (S.state !== 'done') ctlBox.append(el('button', { class: 'g small', onclick: act.editClose }, '✎ Змінити кінець'), el('button', { class: 'danger small', onclick: act.closeNow }, '⏹ Закрити зараз'));
+      if (closing) ctlBox.append(el('span', { class: 'chip st-part' }, '⏳ Закриваю тест, учні здають відповіді…'));
+      else if (S.state !== 'done') ctlBox.append(el('button', { class: 'g small', onclick: act.editClose }, '✎ Змінити кінець'), el('button', { class: 'danger small', onclick: act.closeNow }, S.closesAt && now() >= S.closesAt ? '⏹ Завершити' : '⏹ Закрити зараз'));
     }
     if (!W && S.state === 'lobby' && !QZON) ctlBox.append(el('button', { class: 'ok', onclick: act.start }, '▶ Старт (' + rows.length + ' у лобі)'));
     if (!W && S.state === 'run' && !QZON) ctlBox.append(el('button', { class: 'g', onclick: act.pause }, '⏸ Пауза'), el('button', { class: 'g', disabled: !S.endAt, title: S.endAt ? '' : 'Тест без ліміту часу', onclick: act.plus5 }, '＋5 хв усім'));

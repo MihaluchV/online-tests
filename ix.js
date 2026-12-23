@@ -470,7 +470,7 @@ const IX = (() => {
     R.forEach(s => { const g = shapeEl(s); g.classList.add('reg', 'is-key', 'keyonly'); ov.append(g) });
     const layer = el('div', { class: 'pins' }); box.append(layer);
     let n = 0, hit = 0;
-    answers.forEach(v => [].concat(v || []).forEach(p => { p = [].concat(p).map(Number); const ok = R.some(s => GR.inShape(p, s)); n++; if (ok) hit++; layer.append(el('span', { class: 'dot ' + (ok ? 'is-ok' : 'is-bad'), style: { left: p[0] + '%', top: p[1] + '%' } })) }));
+    answers.forEach(v => [].concat(v || []).forEach(p => { p = [].concat(p).map(Number); const ok = R.some(s => GR.inShape(p, s)); n++; if (ok) hit++; layer.append(el('span', { class: 'hdot ' + (ok ? 'is-ok' : 'is-bad'), style: { left: p[0] + '%', top: p[1] + '%' } })) }));
     return el('div', {}, box, el('div', { class: 'mu small', style: { marginTop: '6px' } }, 'Позначок: ' + n + ' · у правильних місцях: ' + hit + ' (зелені)'));
   }
 

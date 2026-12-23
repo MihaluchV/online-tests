@@ -480,7 +480,7 @@
       offAll();
       if (S.mode === 'window') {
         // оцінку Apps Script записує в fb одразу після підрахунку; Telegram і журнал він робить уже без нас.
-        // keepalive — запит доходить, навіть якщо учень одразу закриє сторінку (і є страховка: щогодинна перевірка)
+        // keepalive — запит доходить, навіть якщо учень одразу закриє сторінку (і є страховка: перевірка Apps Script кожні 5–15 хв)
         callScript('testGrade', { sid: SID, uid: UID, n: N }, false, true).catch(e => console.warn(e));
       }
       endedScreen(N);
